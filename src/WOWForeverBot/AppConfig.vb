@@ -24,6 +24,10 @@ Namespace WOWForeverBot
         Public Property HireUpkeepPct As UInteger = 25
         Public Property ChatterChanceScale As Single = 1.0F
 
+        Public Property AuthEnable As Boolean = True
+        Public Property AuthBindAddress As String = "0.0.0.0"
+        Public Property AuthPort As Integer = 3724
+
         Public Property BridgeEnable As Boolean = True
         Public Property ActionsEnable As Boolean = False
         Public Property BridgeFolder As String = "BotBridge"
@@ -126,6 +130,10 @@ Namespace WOWForeverBot
             cfg.HireMode = CType(GetInt(values, "hire.mode", CInt(cfg.HireMode)), Byte)
             cfg.HireUpkeepPct = CType(GetUInt(values, "hire.upkeeppct", cfg.HireUpkeepPct), UInteger)
             cfg.ChatterChanceScale = GetFloat(values, "chatter.chancescale", cfg.ChatterChanceScale)
+
+            cfg.AuthEnable = GetBool(values, "auth.enable", cfg.AuthEnable)
+            cfg.AuthBindAddress = GetStr(values, "auth.bindaddress", cfg.AuthBindAddress)
+            cfg.AuthPort = GetInt(values, "auth.port", cfg.AuthPort)
             Return cfg
         End Function
 

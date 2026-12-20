@@ -1,6 +1,8 @@
 Imports System
 Imports System.IO
 Imports System.Linq
+Imports System.Threading.Tasks
+Imports WOWForeverBot.Auth
 Imports WOWForeverBot.Core
 Imports WOWForeverBot.Database
 Imports WOWForeverBot.Fleet
@@ -30,8 +32,10 @@ Namespace WOWForeverBot
                         Return DumpSchema(cfg)
                     Case "authdb"
                         Return DumpAuthSchema(cfg)
+                    Case "auth"
+                        Return AuthServer.Run(cfg)
                     Case "serve"
-                        Return BotServer.Run(cfg)
+                        Return RunBoth(cfg)
                     Case "list"
                         Return ListBots(cfg, If(args.Length > 1, ParseInt(args(1), 20), 20))
                     Case "emit"
@@ -105,6 +109,20 @@ Namespace WOWForeverBot
             Return 0
         End Function
 
+        Private Function DumpAuthSchema(cfg As AppConfig) As Integer
+            Dim db As New MySqlGateway(cfg)
+            Console.WriteLine("Tables: " & String.Join(", ", db.ListTables(cfg.AuthDatabase)))
+            For Each table As String In {"account", "battlenet_accounts", "realmlist"}
+                Console.WriteLine("=== " & table & " ===")
+                For Each row As String() In db.Query("DESCRIBE " & table, cfg.AuthDatabase)
+                    Console.WriteLine("  " & String.Join(" | ", row))
+                Next
+                Dim sample As List(Of String()) = db.Query("SELECT * FROM " & table & " LIMIT 1", cfg.AuthDatabase)
+                If sample.Count > 0 Then Console.WriteLine("  SAMPLE: " & String.Join(" | ", sample(0)))
+            Next
+            Return 0
+        End Function
+
         Private Function ParseInt(text As String, fallback As Integer) As Integer
             Dim n As Integer = 0
             Return If(Integer.TryParse(text, n), n, fallback)
@@ -144,6 +162,19 @@ Namespace WOWForeverBot
                 Return 0
             Finally
                 server.Stop()
+            End Try
+        End Function
+
+        Private Function RunBoth(cfg As AppConfig) As Integer
+            Dim auth As AuthServer = Nothing
+            If cfg.AuthEnable Then
+                auth = New AuthServer(cfg)
+                auth.Start()
+            End If
+            Try
+                Return BotServer.Run(cfg)
+            Finally
+                If auth IsNot Nothing Then auth.Stop()
             End Try
         End Function
 
