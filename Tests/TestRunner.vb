@@ -1,11 +1,7 @@
-Imports System
-Imports System.Collections.Generic
-Imports System.Globalization
 Imports System.IO
-Imports System.Linq
 Imports System.Text
 Imports System.Text.Json
-Imports ApplicationServices.Debugging
+Imports Microsoft.VisualBasic.ApplicationServices.Debugging
 Imports WOWForeverBot.Bridge
 Imports WOWForeverBot.Commands
 Imports WOWForeverBot.Core
@@ -43,11 +39,11 @@ Namespace WOWForeverBot
                 Dim version As String = db.Scalar("SELECT MAX(version) FROM playerbot_v2_schema_version", cfg.CharactersDatabase)
                 Dim versionNo As Integer = 0
                 Integer.TryParse(version, versionNo)
-                DebugAudit.Check(versionNo > 0, "playerbot_v2 schema migrations applied", "version=" & version)
+                DebugAudit.Test(versionNo > 0, "playerbot_v2 schema migrations applied", "version=" & version)
                 DebugAudit.Capture("migration_version", versionNo)
 
                 Dim count As Integer = repo.CountBots()
-                DebugAudit.Check(count > 0, "playerbot_v2_character has bot rows", "count=" & count)
+                DebugAudit.Test(count > 0, "playerbot_v2_character has bot rows", "count=" & count)
                 DebugAudit.Capture("bot_rows", count)
 
                 Dim bots As List(Of BotRecord) = repo.LoadBots(20)
@@ -77,7 +73,7 @@ Namespace WOWForeverBot
 
             ' BotBridgeFormat contracts.
             Dim norm As String = "", why As String = ""
-            DebugAudit.Check(BridgeProtocol.SafeOrder("  Follow! ", norm, why), "SafeOrder accepts follow", norm)
+            DebugAudit.Test(BridgeProtocol.SafeOrder("  Follow! ", norm, why), "SafeOrder accepts follow", norm)
             DebugAudit.AreEqual("follow", norm, "SafeOrder normalization")
             DebugAudit.Check(Not BridgeProtocol.SafeOrder("teleport to stormwind", norm, why), "SafeOrder rejects teleport")
             DebugAudit.AreEqual(Act.GoTo, BridgeProtocol.ParseAct("goto"), "ParseAct alias goto")
@@ -154,8 +150,8 @@ Namespace WOWForeverBot
                     Dim ids As List(Of ULong) = New List(Of ULong)()
                     For Each line As String In File.ReadAllLines(eventFile)
                         Using doc As JsonDocument = JsonDocument.Parse(line)
-                            Dim id As ULong = 0
-                            If doc.RootElement.TryGetProperty("id", id) Then ids.Add(id)
+                            Dim idElement As JsonElement = Nothing
+                            If doc.RootElement.TryGetProperty("id", idElement) Then ids.Add(idElement.GetUInt64())
                         End Using
                     Next
                     DebugAudit.Check(ids.Count >= 2, "two events written")

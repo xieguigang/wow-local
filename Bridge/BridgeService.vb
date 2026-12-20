@@ -90,9 +90,9 @@ Namespace WOWForeverBot.Bridge
             Dim now As ULong = CULng(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
             Dim current As ULong = Interlocked.Read(_lastEventId)
             Do
-                Dim nextId As ULong = Math.Max(now, current + 1UL)
-                Dim observed As ULong = Interlocked.CompareExchange(_lastEventId, nextId, current)
-                If observed = current Then Return nextId
+                Dim candidateId As ULong = Math.Max(now, current + 1UL)
+                Dim observed As ULong = Interlocked.CompareExchange(_lastEventId, candidateId, current)
+                If observed = current Then Return candidateId
                 current = observed
             Loop
         End Function
