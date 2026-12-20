@@ -3,6 +3,7 @@ Imports System.Text
 Imports System.Text.Json
 Imports Microsoft.VisualBasic.ApplicationServices.Debugging
 Imports WOWForeverBot
+Imports WOWForeverBot.Auth
 Imports WOWForeverBot.Bridge
 Imports WOWForeverBot.Commands
 Imports WOWForeverBot.Core
@@ -180,6 +181,7 @@ Namespace WOWForeverBot
             ' --- server-side services added in the reorganized layout ---
             DebugAudit.Check(File.Exists(AppConfig.FindConfigPath(AppContext.BaseDirectory)),
                              "configs/WOWForeverBot.ini discovered")
+            DebugAudit.Check(AuthServer.VerifySrp6SelfTest(), "SRP6 client/server round-trip")
 
             If dbOk Then
                 Dim migrations As New MigrationManager(db, cfg)
