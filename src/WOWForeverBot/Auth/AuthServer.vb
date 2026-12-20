@@ -314,7 +314,7 @@ Namespace WOWForeverBot.Auth
 
             Dim clientBase As BigInteger = (bPublic - K * v) Mod N
             If clientBase < 0 Then clientBase += N
-            Dim clientS As BigInteger = BigInteger.ModPow(clientBase, (a + u * x) Mod N, N)
+            Dim clientS As BigInteger = BigInteger.ModPow(clientBase, a + u * x, N)
             Dim serverS As BigInteger = BigInteger.ModPow((ToInt(aBytes, True) * BigInteger.ModPow(v, u, N)) Mod N, b, N)
             If clientS <> serverS Then Return False
 

@@ -4,6 +4,12 @@
     <Platform Name="x64" />
   </Configurations>
   <Folder Name="/framework/">
+    <Project Path="G:/GCModeller/src/runtime/sciBASIC#/Data/BinaryData/BinaryData/binarydata-netcore5.vbproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="G:/GCModeller/src/runtime/sciBASIC#/Data/BinaryData/Protobuf/Protobuf.vbproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
     <Project Path="G:/GCModeller/src/runtime/sciBASIC#/Microsoft.VisualBasic.Core/src/Core.vbproj">
       <Platform Solution="*|x64" Project="x64" />
     </Project>

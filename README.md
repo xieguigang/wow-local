@@ -34,7 +34,9 @@ dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- fleet
 dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- texts hello
 dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- hire
 dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- emit <guid> stuck "detail"
-dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- serve      # Ctrl+C = clean stop
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- auth       # auth server only (port 3724)
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- authsmoke  # local challenge/proof smoke test
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- serve      # auth + bot service; Ctrl+C = clean stop
 
 dotnet run --project test/test.vbproj   # report: test/bin/Debug/net10.0/TestReport.json
 ```
@@ -42,6 +44,15 @@ dotnet run --project test/test.vbproj   # report: test/bin/Debug/net10.0/TestRep
 Both projects resolve `configs/WOWForeverBot.ini` by walking up from their
 output directory; `--config` and `--report` override the paths. If MSBuild uses
 an inaccessible temp drive, set `TMP` and `TEMP` to the project's `.tmp` folder.
+
+## Authentication note
+
+The supplied C++ tree has no `authserver` sources; it only has a Battlenet
+`bnetserver` whose protobuf definitions are absent. `Auth/AuthServer.vb` is
+therefore a reconstructed **classic** logon service (SRP6 challenge/proof and
+realm list) built from `LoginDatabase.cpp` statements and the auth database
+schema. It does not implement the Battlenet TLS/protobuf login used by newer
+clients, and the world protocol is still entirely in ForeverCore.
 
 ## Ported areas
 
