@@ -12,7 +12,7 @@ Namespace WOWForeverBot.Commands
         [None] = 0
         Follow = 1
         Stay = 2
-        Resume = 3
+        [Resume] = 3
         Attack = 4
         Assist = 5
         Flee = 6
