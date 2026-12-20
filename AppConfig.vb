@@ -105,8 +105,11 @@ Namespace WOWForeverBot
 
         Private Shared Function GetBool(values As Dictionary(Of String, String), key As String, fallback As Boolean) As Boolean
             Dim v As String = Nothing
+            Dim parsed As Boolean = False
             If Not values.TryGetValue(key, v) Then Return fallback
-            If Boolean.TryParse(v, fallback) Then Return fallback
+            If Boolean.TryParse(v, parsed) Then Return parsed
+            If v = "1" Then Return True
+            If v = "0" Then Return False
             Return fallback
         End Function
 

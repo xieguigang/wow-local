@@ -76,8 +76,8 @@ Namespace WOWForeverBot
 
             ' BotBridgeFormat contracts.
             Dim norm As String = "", why As String = ""
-            DebugAudit.Check(BridgeProtocol.SafeOrder("  Mount up! ", norm, why), "SafeOrder accepts mount", norm)
-            DebugAudit.AreEqual("mount up", norm, "SafeOrder normalization")
+            DebugAudit.Check(BridgeProtocol.SafeOrder("  Follow! ", norm, why), "SafeOrder accepts follow", norm)
+            DebugAudit.AreEqual("follow", norm, "SafeOrder normalization")
             DebugAudit.Check(Not BridgeProtocol.SafeOrder("teleport to stormwind", norm, why), "SafeOrder rejects teleport")
             DebugAudit.AreEqual(Act.GoTo, BridgeProtocol.ParseAct("goto"), "ParseAct alias goto")
             DebugAudit.AreEqual(Act.StopAttack, BridgeProtocol.ParseAct("disengage"), "ParseAct alias disengage")

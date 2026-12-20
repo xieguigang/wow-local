@@ -228,7 +228,9 @@ Namespace WOWForeverBot.Bridge
             a.HasZ = a.HasPoint AndAlso TryFloat(o, "z", a.Z)
 
             Dim badWhy As String = ""
-            Dim bad As Action(Of String) = Sub(why) badWhy = why End Sub
+            Dim bad As Action(Of String) = Sub(why)
+                                               badWhy = why
+                                           End Sub
 
             Select Case a.Act
                 Case Act.Follow, Act.Flee
