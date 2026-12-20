@@ -7,45 +7,59 @@ protocol, combat and game world stay in ForeverCore, while this process
 implements the bot-side persistence, scheduler, command contract and BotBridge
 file protocol against the same MySQL databases.
 
+## Layout
+
+```
+configs/WOWForeverBot.ini          MySQL tuple, database split, bridge/fleet/hire settings
+src/WOWForeverBot/WOWForeverBot.vbproj   server console project (net10.0)
+src/WOWForeverBot/{Core,Database,Bridge,Commands,Session,Persistence,Fleet,Hire,World}
+test/test.vbproj                   separate console test project (DebugAudit report)
+test/TestRunner.vb                 read-only DB checks + pure/server-service tests
+```
+
 ## Build and run
 
 ```bash
 cd D:\Games\WOW-Forever-Local\WOWForeverBot
-dotnet build
-dotnet run -- probe          # connection, databases, migration version, bot count
-dotnet run -- schema         # DESCRIBE the main playerbot tables
-dotnet run -- list 10        # list bot characters from characters.playerbot_v2_character
-dotnet run -- emit <guid> stuck "detail"   # write one BotBridge event
-dotnet run -- once           # load bots, one scheduler + replies pass
-dotnet run -- serve          # long-running service (Ctrl+C shuts down cleanly)
-dotnet run -- selftest       # DebugAudit report -> bin/Debug/net10.0/TestReport.json
+
+dotnet build src/WOWForeverBot/WOWForeverBot.vbproj
+dotnet build test/test.vbproj
+
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- probe
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- schema
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- list 10
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- once
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- migration
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- fleet
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- texts hello
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- hire
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- emit <guid> stuck "detail"
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- serve      # Ctrl+C = clean stop
+
+dotnet run --project test/test.vbproj   # report: test/bin/Debug/net10.0/TestReport.json
 ```
 
-If MSBuild uses an inaccessible temp drive, set `TMP` and `TEMP` to a writable
-folder inside this project before running `dotnet build`.
-
-## Configuration
-
-`WOWForeverBot.ini` holds the supplied MySQL tuple
-(`127.0.0.1:3307`, user `trinity`), plus the database split used by the C++
-module: realm-scoped `playerbot_v2_*` tables in `characters`, static content
-in `playerbot`. `Playerbot.Bridge.*` settings from `playerbot.conf.dist` map
-to the `[Bridge]` section; `ActionsEnable` is off by default, as in C++.
+Both projects resolve `configs/WOWForeverBot.ini` by walking up from their
+output directory; `--config` and `--report` override the paths. If MSBuild uses
+an inaccessible temp drive, set `TMP` and `TEMP` to the project's `.tmp` folder.
 
 ## Ported areas
 
-- `Bot/BotTypes.h`, `BotActivityTier.*`, `BotPersonality.*`, `BotRegistry.h`
-  (enums, splitmix64 personality, activity tiers, idle→hibernate ramp,
-  bounded intent/loot rings).
-- `Persistence` / `sql/playerbot_v2` schema: account, character, personality,
-  owner/squad, hire and population tables; character attributes are still
-  read from the standard `characters` table.
-- `Bot/BotBridgeFormat.*` and `Bot/BotBridge.*`: event/reply JSON lines,
-  action parsing and validation, safe orders, rate limits, hourly rotation,
-  `status.json` and `running.flag`.
-- `Bot/BotCommandParser.*` command subset (follow/stay/attack/quests/gear,
-  formation and distance) mapped to the per-bot intent history.
+- `Bot/BotTypes.h`, `BotActivityTier.*`, `BotPersonality.*`, `BotRegistry.h`:
+  enums, splitmix64 personality, activity tiers, idle→hibernate ramp, bounded
+  intent/loot rings.
+- `Session/BotSessionMgr.h`: parallel headless session list, batch login/logout,
+  per-tick driver, owner-account headless count.
+- `Persistence/PlayerbotMigrationMgr.*`: per-target migration ledgers,
+  `-- @target:` routing, `{SHARED}` substitution and an explicit
+  `migration --apply` path (serve never writes schema).
+- `Fleet/BotPopulationManager.h`: population curve buckets, faction split and
+  reconcile plan; `Hire/HirePolicy.h` + `HireMgr.h`: grades, broker rules,
+  prices and upkeep from `playerbot_v2_character`.
+- `Bot/BotTextMgr.h`: weighted shared text pool with placeholders and chances.
+- `Bot/BotBridgeFormat.*`, `Bot/BotBridge.*`, `Bot/BotCommandParser.*`: event
+  and reply JSON lines, actions, safe orders, rate limits and command subset.
 
 Game-dependent pieces (packet handling, combat rotations, pathfinding,
-instances) are intentionally outside this port; their inputs are represented
-by the `BotSession` snapshot fields.
+instances, NPC brokers) stay in ForeverCore; `BotSession` and `BotRegistry`
+carry the snapshot inputs this service can read from MySQL.
