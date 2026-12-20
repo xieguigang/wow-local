@@ -28,6 +28,8 @@ Namespace WOWForeverBot
                         Return Probe(cfg)
                     Case "schema"
                         Return DumpSchema(cfg)
+                    Case "authdb"
+                        Return DumpAuthSchema(cfg)
                     Case "serve"
                         Return BotServer.Run(cfg)
                     Case "list"
