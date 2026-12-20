@@ -25,8 +25,6 @@ Namespace WOWForeverBot
                         Return Probe(cfg)
                     Case "schema"
                         Return DumpSchema(cfg)
-                    Case "selftest", "test"
-                        Return TestRunner.Run(cfg, Path.Combine(AppContext.BaseDirectory, "TestReport.json"))
                     Case "serve"
                         Return BotServer.Run(cfg)
                     Case "list"

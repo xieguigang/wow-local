@@ -8,7 +8,10 @@
       <Platform Solution="*|x64" Project="x64" />
     </Project>
   </Folder>
-  <Project Path="WOWForeverBot.vbproj">
+  <Project Path="../test/test.vbproj" Id="0b340549-2843-468b-b9df-43b688ed10f3">
+    <Platform Solution="Debug|x64" Project="x64" />
+  </Project>
+  <Project Path="WOWForeverBot/WOWForeverBot.vbproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
 </Solution>

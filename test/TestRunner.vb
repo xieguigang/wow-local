@@ -2,6 +2,7 @@ Imports System.IO
 Imports System.Text
 Imports System.Text.Json
 Imports Microsoft.VisualBasic.ApplicationServices.Debugging
+Imports WOWForeverBot
 Imports WOWForeverBot.Bridge
 Imports WOWForeverBot.Commands
 Imports WOWForeverBot.Core
