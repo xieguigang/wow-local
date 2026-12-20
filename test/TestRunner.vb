@@ -2,6 +2,7 @@ Imports System.IO
 Imports System.Text
 Imports System.Text.Json
 Imports Microsoft.VisualBasic.ApplicationServices.Debugging
+Imports Microsoft.VisualBasic.Data.IO.Protobuf
 Imports WOWForeverBot
 Imports WOWForeverBot.Auth
 Imports WOWForeverBot.Bridge
@@ -182,6 +183,16 @@ Namespace WOWForeverBot
             DebugAudit.Check(File.Exists(AppConfig.FindConfigPath(AppContext.BaseDirectory)),
                              "configs/WOWForeverBot.ini discovered")
             DebugAudit.Check(AuthServer.VerifySrp6SelfTest(), "SRP6 client/server round-trip")
+            Dim rpcHeader As New RpcHeader() With {
+                .ServiceId = &HFEUI, .MethodId = 1UI, .Token = 42UI,
+                .Size = 3UI, .ServiceHash = BnetAuthServer.AuthenticationServiceHash,
+                .Ciid = "test", .IsResponse = True
+            }
+            Dim headerBytes As Byte() = ProtoSerializer.Serialize(rpcHeader)
+            Dim headerCopy As RpcHeader = ProtoSerializer.Deserialize(Of RpcHeader)(headerBytes)
+            DebugAudit.AreEqual(rpcHeader.ServiceHash, headerCopy.ServiceHash, "protobuf header service hash round-trip")
+            DebugAudit.AreEqual(rpcHeader.Token, headerCopy.Token, "protobuf header token round-trip")
+            DebugAudit.AreEqual(rpcHeader.Ciid, headerCopy.Ciid, "protobuf header ciid round-trip")
 
             If dbOk Then
                 Dim migrations As New MigrationManager(db, cfg)

@@ -36,6 +36,8 @@ Namespace WOWForeverBot
                         Return DumpAuthSchema(cfg)
                     Case "auth"
                         Return AuthServer.Run(cfg)
+                    Case "bnetauth"
+                        Return BnetAuthServer.Run(cfg)
                     Case "authsmoke"
                         Return AuthSmoke(cfg)
                     Case "serve"
@@ -210,13 +212,19 @@ Namespace WOWForeverBot
 
         Private Function RunBoth(cfg As AppConfig) As Integer
             Dim auth As AuthServer = Nothing
+            Dim bnet As BnetAuthServer = Nothing
             If cfg.AuthEnable Then
                 auth = New AuthServer(cfg)
                 auth.Start()
             End If
+            If cfg.BnetAuthEnable Then
+                bnet = New BnetAuthServer(cfg)
+                bnet.Start()
+            End If
             Try
                 Return BotServer.Run(cfg)
             Finally
+                If bnet IsNot Nothing Then bnet.Stop()
                 If auth IsNot Nothing Then auth.Stop()
             End Try
         End Function

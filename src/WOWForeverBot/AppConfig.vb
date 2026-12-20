@@ -27,6 +27,11 @@ Namespace WOWForeverBot
         Public Property AuthEnable As Boolean = True
         Public Property AuthBindAddress As String = "0.0.0.0"
         Public Property AuthPort As Integer = 3724
+        Public Property BnetAuthEnable As Boolean = True
+        Public Property BnetAuthPort As Integer = 1119
+        Public Property BnetAuthBindAddress As String = "127.0.0.1"
+        Public Property BnetChainPem As String = ""
+        Public Property BnetKeyPem As String = ""
 
         Public Property BridgeEnable As Boolean = True
         Public Property ActionsEnable As Boolean = False
@@ -134,6 +139,11 @@ Namespace WOWForeverBot
             cfg.AuthEnable = GetBool(values, "auth.enable", cfg.AuthEnable)
             cfg.AuthBindAddress = GetStr(values, "auth.bindaddress", cfg.AuthBindAddress)
             cfg.AuthPort = GetInt(values, "auth.port", cfg.AuthPort)
+            cfg.BnetAuthEnable = GetBool(values, "auth.bnetenable", cfg.BnetAuthEnable)
+            cfg.BnetAuthPort = GetInt(values, "auth.bnetport", cfg.BnetAuthPort)
+            cfg.BnetAuthBindAddress = GetStr(values, "auth.bnetbindaddress", cfg.BnetAuthBindAddress)
+            cfg.BnetChainPem = GetStr(values, "auth.chainpem", cfg.BnetChainPem)
+            cfg.BnetKeyPem = GetStr(values, "auth.keypem", cfg.BnetKeyPem)
             Return cfg
         End Function
 

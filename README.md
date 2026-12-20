@@ -34,7 +34,8 @@ dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- fleet
 dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- texts hello
 dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- hire
 dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- emit <guid> stuck "detail"
-dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- auth       # auth server only (port 3724)
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- auth       # classic auth only (port 3724)
+dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- bnetauth   # Battle.net TLS/protobuf probe (port 1119)
 dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- authsmoke  # local challenge/proof smoke test
 dotnet run --project src/WOWForeverBot/WOWForeverBot.vbproj -- serve      # auth + bot service; Ctrl+C = clean stop
 
@@ -53,6 +54,14 @@ therefore a reconstructed **classic** logon service (SRP6 challenge/proof and
 realm list) built from `LoginDatabase.cpp` statements and the auth database
 schema. It does not implement the Battlenet TLS/protobuf login used by newer
 clients, and the world protocol is still entirely in ForeverCore.
+
+`Auth/BnetAuthServer.vb` uses the sciBASIC# Protobuf toolkit
+(`G:\GCModeller\...\Data\BinaryData\Protobuf\Protobuf.vbproj`) for the
+bgs.protocol header and LogonRequest/LogonResult messages. It listens on the
+real client port from `bnetserver.conf` (1119), loads the repack's
+`chain.pem` / `server.key`, and logs the RPC service hash, method id and
+logon fields. It is a **protocol probe**: the full Battle.net handshake
+(SRP6v2 / web credentials / realm join) is not implemented yet.
 
 ## Ported areas
 

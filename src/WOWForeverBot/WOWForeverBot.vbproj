@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="G:\GCModeller\src\runtime\sciBASIC#\Microsoft.VisualBasic.Core\src\Core.vbproj" />
+    <ProjectReference Include="G:\GCModeller\src\runtime\sciBASIC#\Data\BinaryData\Protobuf\Protobuf.vbproj" />
   </ItemGroup>
 
   <ItemGroup>
