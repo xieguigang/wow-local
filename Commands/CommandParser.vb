@@ -9,7 +9,7 @@ Namespace WOWForeverBot.Commands
 
     ''' <summary>Intent kinds recorded in the per-bot ring (BotRegistry.h).</summary>
     Public Enum IntentKind As UInteger
-        None = 0
+        [None] = 0
         Follow = 1
         Stay = 2
         Resume = 3

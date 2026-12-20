@@ -23,7 +23,7 @@ Namespace WOWForeverBot.Bridge
             Public Property Bot As String = ""
             Public Property Text As String = ""
             Public Property Channel As String = ""
-            Public Property To As String = ""
+            Public Property Recipient As String = ""
             Public Property ReplyTo As ULong
             Public Property Action As BridgeAction = New BridgeAction()
             Public Property ActionError As String = ""
@@ -244,7 +244,7 @@ Namespace WOWForeverBot.Bridge
             SyncLock _sync
                 _spoken.Enqueue(New SpokenLine() With {
                     .BotGuid = bot.Guid, .Bot = bot.Name, .Text = text,
-                    .Channel = If(reply.Channel, "say"), .To = reply.To, .ReplyTo = reply.ReplyTo,
+                    .Channel = If(reply.Channel, "say"), .Recipient = reply.Recipient, .ReplyTo = reply.ReplyTo,
                     .Action = reply.Action, .ActionError = reply.ActionError
                 })
             End SyncLock

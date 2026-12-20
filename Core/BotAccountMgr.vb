@@ -49,7 +49,7 @@ Namespace WOWForeverBot.Core
 
         Public Function OwnerOf(botGuid As ULong) As UInteger
             Dim owner As UInteger = 0
-            Return If(_owners.TryGetValue(botGuid, owner), owner, 0U)
+            Return If(_owners.TryGetValue(botGuid, owner), owner, 0UI)
         End Function
 
         Public Function IsHireOnly(accountId As UInteger) As Boolean

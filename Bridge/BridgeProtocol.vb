@@ -382,9 +382,9 @@ Namespace WOWForeverBot.Bridge
             Dim bytes As Integer = 0
             Dim cut As Integer = 0
             For i As Integer = 0 To text.Length - 1
-                Dim step As Integer = utf8.GetByteCount(text(i).ToString())
-                If bytes + step > maxBytes Then Exit For
-                bytes += step
+                Dim stepBytes As Integer = utf8.GetByteCount(text(i).ToString())
+                If bytes + stepBytes > maxBytes Then Exit For
+                bytes += stepBytes
                 cut = i + 1
                 If text(i) = " "c Then lastSpace = i
             Next
