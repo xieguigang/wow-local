@@ -67,7 +67,7 @@ Namespace WOWForeverBot.Auth
                 For Each part As Byte() In parts
                     ms.Write(part, 0, part.Length)
                 Next
-                Return SHA1.HashData(ms.ToArray())
+                Return System.Security.Cryptography.SHA1.HashData(ms.ToArray())
             End Using
         End Function
 
