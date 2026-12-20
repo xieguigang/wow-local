@@ -5,6 +5,11 @@ Imports System.Threading
 Imports WOWForeverBot.Bridge
 Imports WOWForeverBot.Commands
 Imports WOWForeverBot.Database
+Imports WOWForeverBot.Fleet
+Imports WOWForeverBot.Hire
+Imports WOWForeverBot.Persistence
+Imports WOWForeverBot.Session
+Imports WOWForeverBot.World
 
 Namespace WOWForeverBot.Core
 
@@ -20,9 +25,13 @@ Namespace WOWForeverBot.Core
         Private ReadOnly _db As MySqlGateway
         Private ReadOnly _repo As BotRepository
         Private ReadOnly _registry As New BotRegistry()
-        Private ReadOnly _sessions As New Dictionary(Of ULong, BotSession)()
         Private ReadOnly _accounts As BotAccountMgr
         Private ReadOnly _bridge As BridgeService
+        Private ReadOnly _sessionMgr As BotSessionMgr
+        Private ReadOnly _population As BotPopulationManager
+        Private ReadOnly _hire As HireManager
+        Private ReadOnly _texts As BotTextPool
+        Private ReadOnly _migrations As MigrationManager
         Private ReadOnly _records As New Dictionary(Of ULong, BotRecord)()
         Private _running As Boolean
 
@@ -32,6 +41,11 @@ Namespace WOWForeverBot.Core
             _repo = New BotRepository(_db, cfg)
             _accounts = New BotAccountMgr(_db, cfg)
             _bridge = New BridgeService(cfg, _registry)
+            _sessionMgr = New BotSessionMgr()
+            _population = New BotPopulationManager(_db, cfg)
+            _hire = New HireManager(_db, cfg)
+            _texts = New BotTextPool(_db, cfg)
+            _migrations = New MigrationManager(_db, cfg)
         End Sub
 
         Public ReadOnly Property Registry As BotRegistry
@@ -42,7 +56,7 @@ Namespace WOWForeverBot.Core
 
         Public ReadOnly Property Sessions As Dictionary(Of ULong, BotSession)
             Get
-                Return _sessions
+                Return _sessionMgr.Snapshot()
             End Get
         End Property
 
@@ -64,6 +78,36 @@ Namespace WOWForeverBot.Core
             End Get
         End Property
 
+        Public ReadOnly Property SessionMgr As BotSessionMgr
+            Get
+                Return _sessionMgr
+            End Get
+        End Property
+
+        Public ReadOnly Property Population As BotPopulationManager
+            Get
+                Return _population
+            End Get
+        End Property
+
+        Public ReadOnly Property Hire As HireManager
+            Get
+                Return _hire
+            End Get
+        End Property
+
+        Public ReadOnly Property Texts As BotTextPool
+            Get
+                Return _texts
+            End Get
+        End Property
+
+        Public ReadOnly Property Migrations As MigrationManager
+            Get
+                Return _migrations
+            End Get
+        End Property
+
         Public Sub Load(Optional limit As Integer = 500)
             _accounts.Load(_repo)
             For Each bot As BotRecord In _repo.LoadBots(limit)
@@ -76,10 +120,13 @@ Namespace WOWForeverBot.Core
                 e.FormationType = bot.FormationType
                 e.FormationSlot = bot.FormationSlot
                 e.FollowDistanceYd = bot.FollowDistanceYd
-                _sessions(bot.Guid) = New BotSession(bot.Guid) With {
-                    .State = If(bot.SpawnState = SpawnState.Active, BotState.Idle, BotState.LoggingIn)
-                }
+                e.Level = bot.Level
+                e.Race = bot.Race
             Next
+            _sessionMgr.LoadFrom(_registry, _repo)
+            _hire.LoadFromDb()
+            _texts.Load()
+            _population.LoadTargets()
         End Sub
 
         Public Function Record(guid As ULong) As BotRecord
@@ -104,12 +151,8 @@ Namespace WOWForeverBot.Core
 
         ''' <summary>One scheduler/replies pass. Returns the number of bots whose tick was due.</summary>
         Public Function [Step](nowMs As UInteger) As Integer
-            Dim due As Integer = 0
-            For Each pair As KeyValuePair(Of ULong, BotSession) In _sessions
-                Dim s As BotSession = pair.Value
-                s.SetTier(s.ClassifyTier(), nowMs)
-                If s.Tick(nowMs) Then due += 1
-            Next
+            Dim due As Integer = _sessionMgr.Update(nowMs)
+            _population.OnWorldTick(nowMs, _registry)
             _bridge.Pump()
             For Each line As BridgeService.SpokenLine In _bridge.DrainSpoken()
                 Console.WriteLine($"[{line.Channel}] {line.Bot}: {line.Text}")
@@ -155,8 +198,10 @@ Namespace WOWForeverBot.Core
                     server.[Step](now)
                     If (DateTime.UtcNow - lastLog).TotalSeconds >= 10 Then
                         lastLog = DateTime.UtcNow
-                        Console.WriteLine($"bots={server.Registry.Count} client={server.Bridge.ClientAlive} " &
-                                          $"last_event={server.Bridge.LastEventId} bridge_error={server.Bridge.LastError}")
+                        Console.WriteLine($"bots={server.Registry.Count} sessions={server.SessionMgr.ActiveCount} " &
+                                          $"hired={server.Hire.RecordCount} lines={server.Texts.Count} " &
+                                          $"client={server.Bridge.ClientAlive} last_event={server.Bridge.LastEventId} " &
+                                          $"bridge_error={server.Bridge.LastError}")
                     End If
                     Thread.Sleep(Math.Max(10, cfg.TickMs))
                 Loop

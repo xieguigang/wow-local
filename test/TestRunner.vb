@@ -7,6 +7,11 @@ Imports WOWForeverBot.Bridge
 Imports WOWForeverBot.Commands
 Imports WOWForeverBot.Core
 Imports WOWForeverBot.Database
+Imports WOWForeverBot.Fleet
+Imports WOWForeverBot.Hire
+Imports WOWForeverBot.Persistence
+Imports WOWForeverBot.Session
+Imports WOWForeverBot.World
 
 Namespace WOWForeverBot
 
@@ -171,6 +176,56 @@ Namespace WOWForeverBot
             Finally
                 bridge.Stop()
             End Try
+
+            ' --- server-side services added in the reorganized layout ---
+            DebugAudit.Check(File.Exists(AppConfig.FindConfigPath(AppContext.BaseDirectory)),
+                             "configs/WOWForeverBot.ini discovered")
+
+            If dbOk Then
+                Dim migrations As New MigrationManager(db, cfg)
+                Dim status As Dictionary(Of MigrationTarget, HashSet(Of Integer)) = migrations.Status()
+                DebugAudit.Check(status(MigrationTarget.Characters).Count > 0, "character migration ledger")
+                DebugAudit.Check(status(MigrationTarget.Shared).Count > 0, "shared migration ledger")
+                Dim parsedTarget As MigrationTarget = MigrationTarget.Characters
+                DebugAudit.Check(MigrationManager.ParseTarget("-- @target: shared", parsedTarget) AndAlso
+                                 parsedTarget = MigrationTarget.Shared, "migration @target directive")
+                Dim plan As List(Of MigrationPlanItem) = migrations.Plan(cfg.MigrationSqlDirectory)
+                DebugAudit.Check(plan.Count > 0, "migration plan parsed")
+                DebugAudit.Check(plan.Any(Function(p) p.Target = MigrationTarget.Shared), "shared migration detected")
+
+                Dim mgr As New BotSessionMgr()
+                Dim login As BotSessionMgr.LoginResult = mgr.LoginBot(777UL)
+                DebugAudit.Check(login.Ok, "headless bot login")
+                DebugAudit.Check(mgr.IsHeadless(777UL), "session is headless")
+                DebugAudit.Check(mgr.LogoutBot(777UL), "headless bot logout")
+                DebugAudit.Check(Not mgr.IsHeadless(777UL), "headless flag cleared")
+
+                Dim pop As New BotPopulationManager(db, cfg)
+                pop.LoadTargets()
+                Dim popRegistry As New BotRegistry()
+                popRegistry.Register(1UL, "A", BotPersonality.DefaultPersonality(), 1UL)
+                popRegistry.Find(1UL).Level = 10
+                popRegistry.Find(1UL).Race = 1
+                popRegistry.Find(1UL).SpawnState = SpawnState.Active
+                Dim snap As PopulationSnapshot = pop.Snapshot(popRegistry)
+                DebugAudit.Check(snap.Buckets.Count = 6, "population buckets")
+                DebugAudit.Check(snap.Buckets(0).AllianceActual = 1UI, "population bucket actual count")
+                DebugAudit.Check(pop.ForceReconcile(1000UI, popRegistry).Contains("target="), "population reconcile plan")
+
+                DebugAudit.AreEqual(2500UL, HireManager.PriceFor(HireGrade.Sellsword, 60, 60, 4), "sellsword party price")
+                DebugAudit.Check(HireManager.BrokerSells(Broker.Capital, HireGrade.Veteran), "capital sells veterans")
+                DebugAudit.Check(Not HireManager.BrokerSells(Broker.Inn, HireGrade.Legend), "inn does not sell legends")
+                DebugAudit.Check(HireManager.GradeForLevel(HireGrade.Sellsword, 1, 60), "sellsword available at level 1")
+                DebugAudit.Check(Not HireManager.GradeForLevel(HireGrade.Legend, 30, 60), "legend is level-cap only")
+
+                Dim texts As New BotTextPool(db, cfg)
+                texts.Load()
+                DebugAudit.Check(texts.Count > 0, "shared bot text pool loaded")
+                DebugAudit.Check(texts.HasKey("hello"), "hello text key present")
+                DebugAudit.Check(texts.Get("hello").Length > 0, "hello line is not empty")
+                DebugAudit.AreEqual("hi Bob", BotTextPool.Fill("hi %name", New Dictionary(Of String, String) From {{"%name", "Bob"}}),
+                                    "placeholder fill")
+            End If
 
             Dim reportDir As String = Path.GetDirectoryName(reportPath)
             If Not String.IsNullOrEmpty(reportDir) Then Directory.CreateDirectory(reportDir)

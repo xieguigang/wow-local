@@ -1,5 +1,6 @@
 Imports System
 Imports System.IO
+Imports test.WOWForeverBot
 Imports WOWForeverBot
 
 Module Program

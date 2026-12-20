@@ -3,6 +3,9 @@ Imports System.IO
 Imports System.Linq
 Imports WOWForeverBot.Core
 Imports WOWForeverBot.Database
+Imports WOWForeverBot.Fleet
+Imports WOWForeverBot.Hire
+Imports WOWForeverBot.Persistence
 
 Namespace WOWForeverBot
 
@@ -37,8 +40,16 @@ Namespace WOWForeverBot
                         Return If(Emit(cfg, CULng(ParseInt(args(1), 0)), args(2), args(3)), 0, 1)
                     Case "once"
                         Return Once(cfg)
+                    Case "migration"
+                        Return Migration(cfg, args.Contains("--apply"))
+                    Case "fleet"
+                        Return Fleet(cfg)
+                    Case "texts"
+                        Return Texts(cfg, If(args.Length > 1, args(1), "hello"))
+                    Case "hire"
+                        Return Hire(cfg)
                     Case Else
-                        Console.Error.WriteLine("Usage: WOWForeverBot [probe|schema|list|emit|once|selftest|serve] [--config path]")
+                        Console.Error.WriteLine("Usage: WOWForeverBot [probe|schema|list|emit|once|migration|fleet|texts|hire|serve] [--config path]")
                         Return 2
                 End Select
             Catch ex As Exception
@@ -132,6 +143,56 @@ Namespace WOWForeverBot
             Finally
                 server.Stop()
             End Try
+        End Function
+
+        Private Function Migration(cfg As AppConfig, apply As Boolean) As Integer
+            Dim db As New MySqlGateway(cfg)
+            Dim manager As New MigrationManager(db, cfg)
+            If apply Then
+                For Each line As String In manager.ApplyMissing(cfg.MigrationSqlDirectory)
+                    Console.WriteLine(line)
+                Next
+                Return 0
+            End If
+            For Each kv As KeyValuePair(Of MigrationTarget, HashSet(Of Integer)) In manager.Status()
+                Console.WriteLine($"{kv.Key}: {String.Join(", ", kv.Value.OrderBy(Function(v) v))}")
+            Next
+            For Each item As MigrationPlanItem In manager.Plan(cfg.MigrationSqlDirectory)
+                Console.WriteLine($"  {item.File} target={item.Target} statements={item.StatementCount} applied={item.Applied}")
+            Next
+            Return 0
+        End Function
+
+        Private Function Fleet(cfg As AppConfig) As Integer
+            Dim server As New BotServer(cfg)
+            server.Load(1000)
+            Dim plan As String = server.Population.ForceReconcile(
+                CType(CULng(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) And &HFFFFFFFFUL, UInteger), server.Registry)
+            Console.WriteLine(plan)
+            Dim snapshot = server.Population.Snapshot(server.Registry)
+            For Each bucket As PopulationBucket In snapshot.Buckets
+                Console.WriteLine($"  lvl {bucket.LevelLo}-{bucket.LevelHi}: alliance {bucket.AllianceActual}/{bucket.AllianceTarget}, " &
+                                  $"horde {bucket.HordeActual}/{bucket.HordeTarget}")
+            Next
+            Return 0
+        End Function
+
+        Private Function Texts(cfg As AppConfig, key As String) As Integer
+            Dim server As New BotServer(cfg)
+            server.Load(1)
+            Console.WriteLine($"text rows={server.Texts.Count}, has '{key}'={server.Texts.HasKey(key)}")
+            Console.WriteLine("sample: " & server.Texts.Get(key))
+            Return 0
+        End Function
+
+        Private Function Hire(cfg As AppConfig) As Integer
+            Dim server As New BotServer(cfg)
+            server.Load(1000)
+            Console.WriteLine($"hire mode={cfg.HireMode} upkeep_pct={cfg.HireUpkeepPct} records={server.Hire.RecordCount}")
+            For Each grade As HireGrade In {HireGrade.Sellsword, HireGrade.Veteran, HireGrade.Legend, HireGrade.Loan}
+                Console.WriteLine($"  {grade}: {server.Hire.CountGrade(grade)}")
+            Next
+            Return 0
         End Function
 
     End Module

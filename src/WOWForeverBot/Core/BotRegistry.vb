@@ -19,6 +19,8 @@ Namespace WOWForeverBot.Core
             Public Property Name As String = ""
             Public Property Personality As BotPersonality = BotPersonality.DefaultPersonality()
             Public Property RngSeed As ULong
+            Public Property Level As Byte
+            Public Property Race As Byte
             Public Property State As BotState = BotState.LoggingIn
             Public Property Tier As ActivityTier = ActivityTier.Idle
             Public Property SpawnState As SpawnState = SpawnState.Warm
