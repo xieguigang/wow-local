@@ -88,11 +88,13 @@ Namespace WOWForeverBot.Bridge
 
         Private Function NextId() As ULong
             Dim now As ULong = CULng(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
-            Dim old As ULong = Interlocked.CompareExchange(_lastEventId, now, 0)
-            If old >= now Then
-                _lastEventId = Interlocked.Increment(_lastEventId)
-            End If
-            Return Interlocked.Read(_lastEventId)
+            Dim current As ULong = Interlocked.Read(_lastEventId)
+            Do
+                Dim nextId As ULong = Math.Max(now, current + 1UL)
+                Dim observed As ULong = Interlocked.CompareExchange(_lastEventId, nextId, current)
+                If observed = current Then Return nextId
+                current = observed
+            Loop
         End Function
 
         ''' <summary>

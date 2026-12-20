@@ -4,6 +4,7 @@ Imports System.Globalization
 Imports System.IO
 Imports System.Linq
 Imports System.Text
+Imports System.Text.Json
 Imports ApplicationServices.Debugging
 Imports WOWForeverBot.Bridge
 Imports WOWForeverBot.Commands
@@ -146,6 +147,20 @@ Namespace WOWForeverBot
             Dim bridge As New BridgeService(testCfg, registry)
             bridge.Start()
             Try
+                bridge.Publish("start", Nothing, New Dictionary(Of String, Object)())
+                bridge.Publish("start", Nothing, New Dictionary(Of String, Object)())
+                Dim eventFile As String = Directory.GetFiles(folder, "events-*.jsonl").FirstOrDefault()
+                If eventFile IsNot Nothing Then
+                    Dim ids As List(Of ULong) = New List(Of ULong)()
+                    For Each line As String In File.ReadAllLines(eventFile)
+                        Using doc As JsonDocument = JsonDocument.Parse(line)
+                            Dim id As ULong = 0
+                            If doc.RootElement.TryGetProperty("id", id) Then ids.Add(id)
+                        End Using
+                    Next
+                    DebugAudit.Check(ids.Count >= 2, "two events written")
+                    If ids.Count >= 2 Then DebugAudit.Check(ids(0) <> ids(1), "event ids are unique")
+                End If
                 File.WriteAllText(Path.Combine(folder, "replies.jsonl"),
                                   "{""bot"":""Tester"",""say"":""hello from test""}" & vbLf, New UTF8Encoding(False))
                 bridge.Pump()
