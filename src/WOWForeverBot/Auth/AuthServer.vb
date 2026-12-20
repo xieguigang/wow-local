@@ -48,9 +48,11 @@ Namespace WOWForeverBot.Auth
 
         Private Shared Function ToInt(bytes As Byte(), littleEndian As Boolean) As BigInteger
             Dim b As Byte() = CType(bytes.Clone(), Byte())
-            If littleEndian Then Array.Reverse(b)
+            If Not littleEndian Then Array.Reverse(b)
+            ' BigInteger(Byte()) expects little-endian two's complement; the
+            ' trailing zero keeps values with a high bit set positive.
             Dim tmp(b.Length) As Byte
-            Array.Copy(b, 0, tmp, 1, b.Length)
+            Array.Copy(b, 0, tmp, 0, b.Length)
             Return New BigInteger(tmp)
         End Function
 
@@ -291,6 +293,42 @@ Namespace WOWForeverBot.Auth
             Dim v As Byte = 0
             Byte.TryParse(text, v)
             Return v
+        End Function
+
+        ''' <summary>In-memory SRP6 round-trip used by the console test project.</summary>
+        Public Shared Function VerifySrp6SelfTest() As Boolean
+            Dim username As String = "TEST"
+            Dim password As String = "password"
+            Dim salt As Byte() = RandomNumberGenerator.GetBytes(32)
+            Dim x As BigInteger = ToInt(Sha1(salt, Sha1(Encoding.UTF8.GetBytes(username & ":" & password))), True)
+            Dim v As BigInteger = BigInteger.ModPow(G, x, N)
+
+            Dim b As BigInteger = ToInt(RandomNumberGenerator.GetBytes(19), True)
+            Dim bBytes As Byte() = ToBytes(b, 32, True)
+            Dim bPublic As BigInteger = (BigInteger.ModPow(G, b, N) + K * v) Mod N
+            Dim bPubBytes As Byte() = ToBytes(bPublic, 32, True)
+
+            Dim a As BigInteger = ToInt(RandomNumberGenerator.GetBytes(19), True)
+            Dim aBytes As Byte() = ToBytes(BigInteger.ModPow(G, a, N), 32, True)
+            Dim u As BigInteger = ToInt(Sha1(aBytes, bPubBytes), True)
+
+            Dim clientBase As BigInteger = (bPublic - K * v) Mod N
+            If clientBase < 0 Then clientBase += N
+            Dim clientS As BigInteger = BigInteger.ModPow(clientBase, (a + u * x) Mod N, N)
+            Dim serverS As BigInteger = BigInteger.ModPow((ToInt(aBytes, True) * BigInteger.ModPow(v, u, N)) Mod N, b, N)
+            If clientS <> serverS Then Return False
+
+            Dim sessionKey As Byte() = InterleaveSha1(ToBytes(serverS, 32, True))
+            Dim nHash As Byte() = Sha1(NBytes)
+            Dim gHash As Byte() = Sha1(New Byte() {CByte(G)})
+            Dim xorHash(19) As Byte
+            For i As Integer = 0 To 19
+                xorHash(i) = CByte(nHash(i) Xor gHash(i))
+            Next
+            Dim m1 As Byte() = Sha1(xorHash, Sha1(Encoding.UTF8.GetBytes(username)), salt,
+                                    aBytes, bPubBytes, sessionKey)
+            Dim m2 As Byte() = Sha1(aBytes, m1, sessionKey)
+            Return m2.Length = 20 AndAlso sessionKey.Length = 40 AndAlso bBytes.Length = 32
         End Function
 
         Public Shared Function Run(cfg As AppConfig) As Integer

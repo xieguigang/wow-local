@@ -1,6 +1,8 @@
 Imports System
 Imports System.IO
 Imports System.Linq
+Imports System.Net.Sockets
+Imports System.Text
 Imports System.Threading.Tasks
 Imports WOWForeverBot.Auth
 Imports WOWForeverBot.Core
@@ -34,6 +36,8 @@ Namespace WOWForeverBot
                         Return DumpAuthSchema(cfg)
                     Case "auth"
                         Return AuthServer.Run(cfg)
+                    Case "authsmoke"
+                        Return AuthSmoke(cfg)
                     Case "serve"
                         Return RunBoth(cfg)
                     Case "list"
@@ -163,6 +167,45 @@ Namespace WOWForeverBot
             Finally
                 server.Stop()
             End Try
+        End Function
+
+        Private Function AuthSmoke(cfg As AppConfig) As Integer
+            Dim db As New MySqlGateway(cfg)
+            Dim accounts As List(Of String()) = db.Query("SELECT username FROM account LIMIT 1", cfg.AuthDatabase)
+            If accounts.Count = 0 Then
+                Console.Error.WriteLine("no account in auth database")
+                Return 1
+            End If
+            Dim name As String = accounts(0)(0)
+            Using client As New TcpClient("127.0.0.1", cfg.AuthPort)
+                Dim stream As NetworkStream = client.GetStream()
+                Dim user As Byte() = Encoding.UTF8.GetBytes(name.ToUpperInvariant())
+                Dim body As New List(Of Byte) From {0UI, 0UI}
+                ' big-endian length prefix, as the classic client sends it
+                body.Add(CByte((user.Length + 1) >> 8))
+                body.Add(CByte((user.Length + 1) And &HFF))
+                body.AddRange(user)
+                body.Add(0UI)
+                stream.Write(body.ToArray(), 0, body.Count)
+
+                Dim challenge(118) As Byte
+                Dim read As Integer = 0
+                Do While read < challenge.Length
+                    Dim n As Integer = stream.Read(challenge, read, challenge.Length - read)
+                    If n <= 0 Then Exit Do
+                    read += n
+                Loop
+                Console.WriteLine($"challenge bytes={read} cmd={challenge(0)} result={challenge(2)} " &
+                                  $"g_len={challenge(35)} n_len={challenge(37)}")
+
+                Dim proof(74) As Byte
+                proof(0) = 1UI
+                stream.Write(proof, 0, proof.Length)
+                Dim answer(29) As Byte
+                read = stream.Read(answer, 0, answer.Length)
+                Console.WriteLine($"proof response={BitConverter.ToString(answer.Take(Math.Max(4, read)).ToArray())}")
+            End Using
+            Return 0
         End Function
 
         Private Function RunBoth(cfg As AppConfig) As Integer
