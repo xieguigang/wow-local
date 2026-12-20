@@ -117,7 +117,7 @@ Namespace WOWForeverBot.Core
                     Dim e As BotRegistry.Entry = _registry.Find(line.BotGuid)
                     If e IsNot Nothing Then
                         Dim r As CommandResult = CommandParser.ApplyAction(e, line.Action)
-                        _registry.RecordIntentHistory(e.Id, nowMs, CType(r.Intent, UInteger), If(r.Handled, 0UI, 1UI))
+                        _registry.RecordIntentHistory(e.Id, nowMs, CType(r.Intent, UInteger), If(r.Handled, CByte(0), CByte(1)))
                         Dim fields As New Dictionary(Of String, Object)() From {
                             {"act", BridgeProtocol.ActName(line.Action.Act)},
                             {"ok", If(r.Handled, 1, 0)},
@@ -152,7 +152,7 @@ Namespace WOWForeverBot.Core
                 Dim lastLog As DateTime = DateTime.UtcNow
                 Do While Not cancel.IsSet
                     Dim now As UInteger = CType(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() And &HFFFFFFFF, UInteger)
-                    server.Step(now)
+                    server.[Step](now)
                     If (DateTime.UtcNow - lastLog).TotalSeconds >= 10 Then
                         lastLog = DateTime.UtcNow
                         Console.WriteLine($"bots={server.Registry.Count} client={server.Bridge.ClientAlive} " &

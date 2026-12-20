@@ -36,7 +36,7 @@ Namespace WOWForeverBot
                             Console.Error.WriteLine("Usage: WOWForeverBot emit <guid> <type> <detail>")
                             Return 2
                         End If
-                        Return Emit(cfg, CULng(ParseInt(args(1), 0)), args(2), args(3))
+                        Return If(Emit(cfg, CULng(ParseInt(args(1), 0)), args(2), args(3)), 0, 1)
                     Case "once"
                         Return Once(cfg)
                     Case Else
@@ -127,7 +127,7 @@ Namespace WOWForeverBot
             server.Load()
             server.Start()
             Try
-                Dim due As Integer = server.Step(CULng(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) And &HFFFFFFFFUL)
+                Dim due As Integer = server.[Step](CType(CULng(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) And &HFFFFFFFFUL, UInteger))
                 Console.WriteLine($"bots={server.Registry.Count} due_ticks={due} client={server.Bridge.ClientAlive} " &
                                   $"last_event={server.Bridge.LastEventId}")
                 Return 0
