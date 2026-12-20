@@ -227,10 +227,8 @@ Namespace WOWForeverBot.Bridge
             a.HasPoint = TryFloat(o, "x", a.X) AndAlso TryFloat(o, "y", a.Y)
             a.HasZ = a.HasPoint AndAlso TryFloat(o, "z", a.Z)
 
-            Dim bad As Action(Of String) = Sub(why)
-                                               [error] = why
-                                               a.Act = Act.None
-                                           End Sub
+            Dim badWhy As String = ""
+            Dim bad As Action(Of String) = Sub(why) badWhy = why End Sub
 
             Select Case a.Act
                 Case Act.Follow, Act.Flee
@@ -276,6 +274,10 @@ Namespace WOWForeverBot.Bridge
                 Case Act.Emote
                     If EmoteId(a.Emote) = 0 Then bad("emote: unknown emote """ & Trunc(a.Emote, 20) & """")
             End Select
+            If badWhy <> "" Then
+                [error] = badWhy
+                a.Act = Act.None
+            End If
         End Sub
 
         Private Function Trunc(s As String, n As Integer) As String
@@ -416,15 +418,15 @@ Namespace WOWForeverBot.Bridge
                 _second.Dequeue()
             End While
             If PerSecond > 0 AndAlso _second.Count >= PerSecond Then
-                _dropped += 1
+                _dropped += 1UI
                 Return False
             End If
             If bot <> 0 AndAlso PerBotTypeMs > 0 Then
                 Dim key As String = bot.ToString(CultureInfo.InvariantCulture) & "/" & type
                 Dim state As LastState = Nothing
                 If _last.TryGetValue(key, state) AndAlso nowMs - state.Ms < PerBotTypeMs Then
-                    state.Repeats += 1
-                    _totalRepeats += 1
+                    state.Repeats += 1UI
+                    _totalRepeats += 1UL
                     Return False
                 End If
                 If Not _last.TryGetValue(key, state) Then

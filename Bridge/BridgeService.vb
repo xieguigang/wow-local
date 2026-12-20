@@ -147,8 +147,8 @@ Namespace WOWForeverBot.Bridge
         End Sub
 
         Private Sub AppendEvent(line As String)
-            Dim path As String = CurrentEventPath()
-            Dim info As New FileInfo(path)
+            Dim filePath As String = CurrentEventPath()
+            Dim info As New FileInfo(filePath)
             If info.Exists AndAlso info.Length > CLng(_cfg.RotateMB) * 1024L * 1024L Then
                 Dim baseName As String = "events-" & DateTime.UtcNow.ToString("yyyyMMdd-HH00", CultureInfo.InvariantCulture)
                 Dim suffix As Integer = 1
@@ -158,9 +158,9 @@ Namespace WOWForeverBot.Bridge
                     candidate = Path.Combine(_folder, baseName & "-" & suffix.ToString(CultureInfo.InvariantCulture) & ".jsonl")
                 End While
                 _currentEventFile = candidate
-                path = CurrentEventPath()
+                filePath = CurrentEventPath()
             End If
-            Using fs As New FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)
+            Using fs As New FileStream(filePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)
                 Dim bytes As Byte() = _utf8.GetBytes(line & vbLf)
                 fs.Write(bytes, 0, bytes.Length)
             End Using
@@ -177,11 +177,11 @@ Namespace WOWForeverBot.Bridge
         Public Sub Pump()
             If Not _cfg.BridgeEnable Then Return
             If (DateTime.UtcNow - _lastStatusWrite).TotalSeconds >= 10 Then WriteStatus()
-            Dim path As String = Path.Combine(_folder, "replies.jsonl")
-            If Not File.Exists(path) Then Return
+            Dim filePath As String = Path.Combine(_folder, "replies.jsonl")
+            If Not File.Exists(filePath) Then Return
             Dim data As Byte() = Nothing
             Try
-                Using fs As New FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite Or FileShare.Delete)
+                Using fs As New FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite Or FileShare.Delete)
                     If fs.Length < _replyOffset Then
                         _replyOffset = 0
                         _replyCarry = ""
@@ -283,8 +283,8 @@ Namespace WOWForeverBot.Bridge
                 {"client_running", ClientAlive},
                 {"skipped_repeats", _gate.TotalRepeats}
             }
-            Dim path As String = Path.Combine(_folder, "status.json")
-            File.WriteAllText(path, JsonSerializer.Serialize(d, _jsonOptions), _utf8)
+            Dim filePath As String = Path.Combine(_folder, "status.json")
+            File.WriteAllText(filePath, JsonSerializer.Serialize(d, _jsonOptions), _utf8)
         End Sub
 
     End Class

@@ -108,30 +108,30 @@ Namespace WOWForeverBot.Database
         End Function
 
         Private Shared Function ParseBot(row As String()) As BotRecord
-            Dim b As New BotRecord()
-            b.Guid = U(row, 0)
-            b.Name = S(row, 1)
-            b.Account = U32(row, 2)
-            b.Race = B(row, 3)
-            b.ClassId = B(row, 4)
-            b.Level = B(row, 5)
-            b.Money = U(row, 6)
-            b.X = F(row, 7)
-            b.Y = F(row, 8)
-            b.Z = F(row, 9)
-            b.Map = US(row, 10)
-            b.Zone = US(row, 11)
-            b.SpawnState = CType(B(row, 12), SpawnState)
-            b.RngSeed = U(row, 13)
-            b.OwnerAccountId = U32(row, 14)
-            b.OwnerPlayerGuid = U(row, 15)
-            b.FormationType = B(row, 16)
-            b.FormationSlot = B(row, 17)
-            b.FollowDistanceYd = F(row, 18)
-            b.HireGrade = B(row, 19)
-            b.HirePrice = U(row, 20)
-            b.HirePaidUntil = U(row, 21)
-            b.Personality = New BotPersonality() With {
+            Dim rec As New BotRecord()
+            rec.Guid = U(row, 0)
+            rec.Name = S(row, 1)
+            rec.Account = U32(row, 2)
+            rec.Race = B(row, 3)
+            rec.ClassId = B(row, 4)
+            rec.Level = B(row, 5)
+            rec.Money = U(row, 6)
+            rec.X = F(row, 7)
+            rec.Y = F(row, 8)
+            rec.Z = F(row, 9)
+            rec.Map = US(row, 10)
+            rec.Zone = US(row, 11)
+            rec.SpawnState = CType(B(row, 12), SpawnState)
+            rec.RngSeed = U(row, 13)
+            rec.OwnerAccountId = U32(row, 14)
+            rec.OwnerPlayerGuid = U(row, 15)
+            rec.FormationType = B(row, 16)
+            rec.FormationSlot = B(row, 17)
+            rec.FollowDistanceYd = F(row, 18)
+            rec.HireGrade = B(row, 19)
+            rec.HirePrice = U(row, 20)
+            rec.HirePaidUntil = U(row, 21)
+            rec.Personality = New BotPersonality() With {
                 .SkillTier = CType(B(row, 22), SkillTier),
                 .Verbosity = CType(B(row, 23), Verbosity),
                 .Aggression = CType(B(row, 24), Aggression),
@@ -143,8 +143,8 @@ Namespace WOWForeverBot.Database
                 .ResponseJitterMs = US(row, 30),
                 .MistakeRate = B(row, 31)
             }
-            If String.IsNullOrEmpty(b.Name) Then b.Name = "Bot" & b.Guid.ToString(CultureInfo.InvariantCulture)
-            Return b
+            If String.IsNullOrEmpty(rec.Name) Then rec.Name = "Bot" & rec.Guid.ToString(CultureInfo.InvariantCulture)
+            Return rec
         End Function
 
         Public Function LoadPersonality(guid As ULong, seed As ULong) As BotPersonality
