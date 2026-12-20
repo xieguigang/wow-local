@@ -103,7 +103,7 @@ Namespace WOWForeverBot.Core
         End Sub
 
         ''' <summary>One scheduler/replies pass. Returns the number of bots whose tick was due.</summary>
-        Public Function Step(nowMs As UInteger) As Integer
+        Public Function [Step](nowMs As UInteger) As Integer
             Dim due As Integer = 0
             For Each pair As KeyValuePair(Of ULong, BotSession) In _sessions
                 Dim s As BotSession = pair.Value
