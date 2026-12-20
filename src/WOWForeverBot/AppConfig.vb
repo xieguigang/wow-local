@@ -15,6 +15,7 @@ Namespace WOWForeverBot
         Public Property Username As String = "trinity"
         Public Property Password As String = ""
         Public Property CharactersDatabase As String = "characters"
+        Public Property AuthDatabase As String = "auth"
         Public Property SharedDatabase As String = "playerbot"
         Public Property MigrationSqlDirectory As String = ""
 
@@ -100,6 +101,7 @@ Namespace WOWForeverBot
             cfg.Username = GetStr(values, "database.username", cfg.Username)
             cfg.Password = GetStr(values, "database.password", cfg.Password)
             cfg.CharactersDatabase = GetStr(values, "database.charactersdatabase", cfg.CharactersDatabase)
+            cfg.AuthDatabase = GetStr(values, "database.authdatabase", cfg.AuthDatabase)
             cfg.SharedDatabase = GetStr(values, "database.shareddatabase", cfg.SharedDatabase)
             cfg.MigrationSqlDirectory = GetStr(values, "database.migrationsqldirectory", cfg.MigrationSqlDirectory)
 
