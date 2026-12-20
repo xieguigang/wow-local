@@ -9,7 +9,7 @@ Namespace WOWForeverBot
     Module Program
 
         Function Main(args As String()) As Integer
-            Dim configPath As String = Path.Combine(AppContext.BaseDirectory, "WOWForeverBot.ini")
+            Dim configPath As String = AppConfig.FindConfigPath(AppContext.BaseDirectory)
             For i As Integer = 0 To args.Length - 1
                 If args(i).Equals("--config", StringComparison.OrdinalIgnoreCase) AndAlso i + 1 < args.Length Then
                     configPath = args(i + 1)

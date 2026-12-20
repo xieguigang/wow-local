@@ -16,6 +16,12 @@ Namespace WOWForeverBot
         Public Property Password As String = ""
         Public Property CharactersDatabase As String = "characters"
         Public Property SharedDatabase As String = "playerbot"
+        Public Property MigrationSqlDirectory As String = ""
+
+        Public Property PopulationTickSec As Integer = 60
+        Public Property HireMode As Byte = 0
+        Public Property HireUpkeepPct As UInteger = 25
+        Public Property ChatterChanceScale As Single = 1.0F
 
         Public Property BridgeEnable As Boolean = True
         Public Property ActionsEnable As Boolean = False
@@ -36,6 +42,24 @@ Namespace WOWForeverBot
 
         Public Function Clone() As AppConfig
             Return CType(Me.MemberwiseClone(), AppConfig)
+        End Function
+
+        ''' <summary>
+        ''' Resolves configs/WOWForeverBot.ini from the output directory by
+        ''' walking up to the repository root (src/ and test/ can both use it).
+        ''' </summary>
+        Public Shared Function FindConfigPath(startDir As String) As String
+            Dim dir As String = startDir
+            While Not String.IsNullOrEmpty(dir)
+                Dim candidate As String = Path.Combine(dir, "configs", "WOWForeverBot.ini")
+                If File.Exists(candidate) Then Return candidate
+                candidate = Path.Combine(dir, "WOWForeverBot.ini")
+                If File.Exists(candidate) Then Return candidate
+                Dim parent As DirectoryInfo = Directory.GetParent(dir)
+                If parent Is Nothing Then Exit While
+                dir = parent.FullName
+            End While
+            Return Path.Combine(startDir, "WOWForeverBot.ini")
         End Function
 
         Public Function ConnectionString(Optional database As String = Nothing) As String
@@ -77,6 +101,7 @@ Namespace WOWForeverBot
             cfg.Password = GetStr(values, "database.password", cfg.Password)
             cfg.CharactersDatabase = GetStr(values, "database.charactersdatabase", cfg.CharactersDatabase)
             cfg.SharedDatabase = GetStr(values, "database.shareddatabase", cfg.SharedDatabase)
+            cfg.MigrationSqlDirectory = GetStr(values, "database.migrationsqldirectory", cfg.MigrationSqlDirectory)
 
             cfg.BridgeEnable = GetBool(values, "bridge.enable", cfg.BridgeEnable)
             cfg.ActionsEnable = GetBool(values, "bridge.actionsenable", cfg.ActionsEnable)
@@ -94,6 +119,11 @@ Namespace WOWForeverBot
             cfg.BotsEnable = GetBool(values, "bots.enable", cfg.BotsEnable)
             cfg.WorldEnable = GetBool(values, "bots.worldenable", cfg.WorldEnable)
             cfg.TickMs = GetInt(values, "bots.tickms", cfg.TickMs)
+
+            cfg.PopulationTickSec = GetInt(values, "fleet.populationticksec", cfg.PopulationTickSec)
+            cfg.HireMode = CType(GetInt(values, "hire.mode", CInt(cfg.HireMode)), Byte)
+            cfg.HireUpkeepPct = CType(GetUInt(values, "hire.upkeeppct", cfg.HireUpkeepPct), UInteger)
+            cfg.ChatterChanceScale = GetFloat(values, "chatter.chancescale", cfg.ChatterChanceScale)
             Return cfg
         End Function
 
@@ -124,6 +154,14 @@ Namespace WOWForeverBot
             Dim v As String = Nothing
             Dim n As UInteger = 0
             If values.TryGetValue(key, v) AndAlso UInteger.TryParse(v, n) Then Return n
+            Return fallback
+        End Function
+
+        Private Shared Function GetFloat(values As Dictionary(Of String, String), key As String, fallback As Single) As Single
+            Dim v As String = Nothing
+            Dim n As Single = 0
+            If values.TryGetValue(key, v) AndAlso Single.TryParse(v, Globalization.NumberStyles.Float,
+                                                                  Globalization.CultureInfo.InvariantCulture, n) Then Return n
             Return fallback
         End Function
 
