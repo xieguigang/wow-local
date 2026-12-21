@@ -48,6 +48,11 @@ Module Program
         If Not String.IsNullOrWhiteSpace(llmOverride) Then cfg.LlmIni = llmOverride
         Log.FilePath = cfg.LogFile
 
+        If runSelfTest Then
+            Dim reportPath As String = Path.Combine(AppContext.BaseDirectory, "selftest-report.json")
+            Return SelfTest.RunAll(reportPath)
+        End If
+
         If Not File.Exists(cfg.LlmIni) Then
             Log.Info($"找不到 llm 配置文件: {cfg.LlmIni}")
             Return 2
@@ -83,7 +88,7 @@ Module Program
     End Function
 
     Private Sub PrintHelp()
-        Console.WriteLine("LLMBot - 通过 BotBridge 文件桥 + DeepSeek 让服务器中的机器人聊天")
+        Console.WriteLine("LLMBot - 通过 BotBridge 文件桥 + DeepSeek 让服务器中的机器人聊天和执行动作")
         Console.WriteLine()
         Console.WriteLine("  LLMBot.exe                  运行机器人聊天循环")
         Console.WriteLine("  LLMBot.exe --selftest       运行离线自检并生成 selftest-report.json")
@@ -131,6 +136,7 @@ Module Program
         Log.Info($"桥接目录: {cfg.BridgeFolder}")
         Log.Info($"LLM 配置: {cfg.LlmIni} (provider={invoker.ProviderName}, model={invoker.ModelName})")
         Log.Info($"并发: workers={cfg.Workers}, chat={cfg.ChatEnabled}, talk={cfg.TalkEnabled}, moment={cfg.MomentsEnabled}, raid_line={cfg.RaidLineEnabled}")
+        Log.Info($"动作工具: actions={cfg.ActionsEnabled}, actionMaxAge={cfg.ActionMaxAgeSec}s, actionToolMaxRounds={cfg.ActionToolMaxRounds}")
 
         replies.Ping()
         Dim lastPing As DateTime = DateTime.UtcNow

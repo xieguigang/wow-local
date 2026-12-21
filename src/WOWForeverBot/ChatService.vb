@@ -6,14 +6,14 @@ Imports System.Threading
 Imports System.Threading.Tasks
 
 ''' <summary>
-''' 处理 BotBridge 事件：chat_in / moment / talk，调用 DeepSeek 生成台词并写回 replies.jsonl。
-''' 只负责说话，不写任何 do 动作字段，不控制机器人做其他事情。
+''' 处理 BotBridge 事件：chat_in / moment / talk / action_result。
+''' chat_in 在服务端下发 can 时使用 LLMClient 动作工具并写回单个 do；其它聊天事件保持纯文本。
 ''' </summary>
 Public Class ChatService
 
     Private ReadOnly _cfg As AppConfig
     Private ReadOnly _replies As ReplyFile
-    Private ReadOnly _invoker As LlmInvoker
+    Private ReadOnly _invoker As ILlmInvoker
     Private ReadOnly _semaphore As SemaphoreSlim
     Private _pendingChat As Integer = 0
     Private _pendingTalk As Integer = 0
@@ -71,7 +71,7 @@ Public Class ChatService
     Private ReadOnly _speakLock As New Object()
     Private ReadOnly _lastSpeakMs As New Dictionary(Of String, Long)(StringComparer.OrdinalIgnoreCase)
 
-    Public Sub New(cfg As AppConfig, replies As ReplyFile, invoker As LlmInvoker)
+    Public Sub New(cfg As AppConfig, replies As ReplyFile, invoker As ILlmInvoker)
         _cfg = cfg
         _replies = replies
         _invoker = invoker
@@ -122,6 +122,8 @@ Public Class ChatService
                 UpdateDiscussionTopic(ev)
             Case "raid_line"
                 If _cfg.RaidLineEnabled AndAlso _invoker IsNot Nothing Then StartRaidLine(ev)
+            Case "action_result"
+                Log.Info($"动作结果: bot={ev.Bot}, reply_to={ev.ActionReplyTo}, act={ev.ActionAct}, ok={ev.ActionOk}, why={ev.ActionWhy}, detail={ev.Detail}")
             Case "start"
                 Log.Info($"服务器启动事件: unclean_stop={ev.GetFlag("unclean_stop")}, last_crash={ev.GetString("last_crash")}")
             Case "stuck", "quest_fail", "death_loop", "dropped"
@@ -177,37 +179,80 @@ Public Class ChatService
                 Return
             End If
 
-            Dim pair As PromptPair = PromptBuilder.BuildChatPrompt(ev, isMoment)
+            Dim actionMode As Boolean = Not isMoment AndAlso _cfg.ActionsEnabled AndAlso ev.CanPresent AndAlso ev.Can.Count > 0
+            Dim session As BotActionSession = Nothing
+            If actionMode Then
+                session = New BotActionSession(ev)
+                If session.Tools.Count = 0 Then actionMode = False
+            End If
+
+            Dim pair As PromptPair = If(actionMode, PromptBuilder.BuildActionChatPrompt(ev), PromptBuilder.BuildChatPrompt(ev, isMoment))
             Dim history As String = GetHistoryText(histKey)
             Dim userPrompt As String = pair.UserPrompt
             If history <> "" Then
                 userPrompt = "最近的对话：" & Environment.NewLine & history & Environment.NewLine & userPrompt
             End If
 
-            Dim raw As String = Await _invoker.AskAsync(pair.SystemPrompt, userPrompt, _cfg.RequestTimeoutSec, 0.85)
-            If String.IsNullOrWhiteSpace(raw) Then
+            Dim raw As String = ""
+            If actionMode Then
+                Log.Info($"chat_in(id={ev.Id}, bot={bot}) 启用动作工具: {session.ToolNames()}")
+                Dim toolTimeout As Integer = Math.Min(_cfg.RequestTimeoutSec, Math.Max(5, _cfg.ActionMaxAgeSec))
+                Dim ask As LlmAskResult = Await _invoker.AskWithToolsAsync(pair.SystemPrompt, userPrompt, toolTimeout, 0.85, session, _cfg.ActionToolMaxRounds)
+                If Not ask.Success Then
+                    Log.Info($"动作工具请求无有效结果，跳过 chat_in(id={ev.Id}, bot={bot}): {ask.ErrorMessage}")
+                    Return
+                End If
+                raw = ask.Output
+                If ask.ToolCalls > 0 Then
+                    Log.Info($"chat_in(id={ev.Id}, bot={bot}) 工具调用次数={ask.ToolCalls}")
+                End If
+            Else
+                raw = Await _invoker.AskAsync(pair.SystemPrompt, userPrompt, _cfg.RequestTimeoutSec, 0.85)
+            End If
+
+            If String.IsNullOrWhiteSpace(raw) AndAlso Not (actionMode AndAlso session IsNot Nothing AndAlso session.HasPendingAction) Then
                 Log.Info($"模型无回复，跳过 {(If(isMoment, "moment", "chat_in"))}(id={ev.Id}, bot={bot})")
                 Return
             End If
 
-            If started.Elapsed.TotalSeconds > _cfg.MaxAgeSec Then
-                Log.Info($"回复过旧已丢弃: bot={bot}, 耗时={started.Elapsed.TotalSeconds:0.0}s")
+            Dim elapsed As TimeSpan = started.Elapsed
+            If elapsed.TotalSeconds > _cfg.MaxAgeSec Then
+                Log.Info($"回复过旧已丢弃: bot={bot}, 耗时={elapsed.TotalSeconds:0.0}s")
                 Return
+            End If
+
+            Dim pending As BotReplyAction = Nothing
+            If actionMode AndAlso session IsNot Nothing AndAlso session.HasPendingAction Then
+                If elapsed.TotalSeconds <= _cfg.ActionMaxAgeSec Then
+                    pending = session.PendingAction
+                Else
+                    Log.Info($"动作提案已过期，仅允许发送文本: bot={bot}, 耗时={elapsed.TotalSeconds:0.0}s, 限制={_cfg.ActionMaxAgeSec}s, do={session.PendingAction.Describe()}")
+                End If
             End If
 
             Dim say As String = ReplyCleaner.CleanReply(raw, bot, _cfg.MaxLineBytes)
-            If say = "" Then
-                Log.Info($"清洗后无可用台词，跳过: bot={bot}")
+            If say = "" AndAlso pending Is Nothing Then
+                Log.Info($"清洗后无可用台词/动作，跳过: bot={bot}")
                 Return
             End If
 
-            Dim delay As Integer = TypingDelayMs(say, started.Elapsed)
+            Dim delay As Integer = If(say = "", 0, TypingDelayMs(say, elapsed))
             ' 显式指定发言频道：普通/say、队伍/party、团队/raid；whisper 等尽量转到公开频道
             Dim replyChannel As String = ChooseReplyChannel(ev, isMoment)
-            _replies.WriteReply(ev.Id, say, replyChannel, delay)
-            AppendDiscussionLine(ev, say)
-            AppendHistory(histKey, ev, isMoment, speaker, bot, say)
-            Log.Info($"{bot} ← {speaker} [in={channel}, out={replyChannel}{If(isMoment, ",moment", "")}] ({started.Elapsed.TotalSeconds:0.0}s): {say}")
+            _replies.WriteReply(New BotReply With {
+                .ReplyTo = ev.Id,
+                .Say = say,
+                .Channel = replyChannel,
+                .DelayMs = delay,
+                .Action = pending
+            })
+            If say <> "" Then
+                AppendDiscussionLine(ev, say)
+                AppendHistory(histKey, ev, isMoment, speaker, bot, say)
+            End If
+            Dim actionText As String = If(pending IsNot Nothing, $" [do: {pending.Describe()}]", "")
+            Dim sayText As String = If(say = "", "(action-only)", say)
+            Log.Info($"{bot} ← {speaker} [in={channel}, out={replyChannel}{If(isMoment, ",moment", "")}] ({elapsed.TotalSeconds:0.0}s): {sayText}{actionText}")
         Catch ex As Exception
             Log.Info($"处理聊天事件失败: {ex.GetType().Name}: {ex.Message}")
         Finally

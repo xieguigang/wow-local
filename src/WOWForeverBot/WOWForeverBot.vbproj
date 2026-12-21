@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\test\SelfTest.vb" Link="SelfTest.vb" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="LLMBot.ini">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

@@ -1,7 +1,9 @@
+Imports System.Collections.Generic
 Imports System.IO
 Imports System.Text
 Imports System.Text.Json
 Imports Microsoft.VisualBasic.ApplicationServices.Debugging
+Imports Ollama.JSON.FunctionCall
 
 ''' <summary>
 ''' LLMBot 离线自检（--selftest）：使用 DebugAudit 记录测试结果并生成 JSON 测试报告。
@@ -20,6 +22,7 @@ Public Module SelfTest
         Try
             TestEventTail(tmp)
             TestReplyFile(tmp)
+            TestActionTools(tmp)
             TestCleanReply()
             TestPrompts()
             TestPersona()
@@ -239,6 +242,212 @@ Public Module SelfTest
         DebugAudit.AreEqual(a, b, "同一机器人的人设应稳定一致")
         DebugAudit.Test(a.Contains("性格") AndAlso a.Contains("风格"), "人设描述应包含性格与风格")
         DebugAudit.Mark("人设稳定性测试完成")
+    End Sub
+
+    Private Sub TestActionTools(tmp As String)
+        Dim ev As BotEvent = BuildFullActionEvent()
+        DebugAudit.Test(ev IsNot Nothing, "应能解析带动作上下文的 chat_in 事件")
+        If ev Is Nothing Then Return
+
+        DebugAudit.Test(ev.CanPresent, "chat_in 应标记 can 已下发")
+        DebugAudit.AreEqual(22, ev.Can.Count, "can 应包含 22 个动作")
+        DebugAudit.AreEqual(4, ev.Near.Count, "near 应解析 4 个条目")
+        If ev.Near.Count >= 2 Then
+            DebugAudit.AreEqual(2, ev.Near(0).Count, "敌对 near count 应正确")
+            DebugAudit.AreEqual(416, ev.Near(1).Quests(0).Id, "任务发布者 quest id 应正确")
+        End If
+        DebugAudit.AreEqual(3, ev.Spells.Count, "spells 应解析 3 个法术")
+        DebugAudit.AreEqual("hostile", ev.SpeakerTargetKind, "speaker_target_kind 应正确")
+        DebugAudit.Test(ev.Owned AndAlso ev.FromIsOwner, "owned/from_is_owner 应正确")
+        DebugAudit.AreEqual(1, ev.Group.Count, "group 应正确")
+
+        Dim ar As BotEvent = Nothing
+        Dim arOk As Boolean = BotEvent.TryParse("{""id"":3002,""type"":""action_result"",""bot"":""Brannor"",""act"":""attack"",""ok"":1,""why"":"""",""detail"":""attacking Defias Thug"",""reply_to"":3001}", ar)
+        DebugAudit.Test(arOk AndAlso ar IsNot Nothing, "应能解析 action_result")
+        If ar IsNot Nothing Then
+            DebugAudit.AreEqual("attack", ar.ActionAct, "action_result act 应正确")
+            DebugAudit.Test(ar.ActionOk, "action_result ok 应正确")
+            DebugAudit.AreEqual(3001UL, ar.ActionReplyTo, "action_result reply_to 应正确")
+        End If
+
+        Dim tools As List(Of BotActionTool) = BotActionCatalog.BuildTools(ev)
+        DebugAudit.AreEqual(22, tools.Count, "应生成 22 个动作工具")
+        For Each tool As BotActionTool In tools
+            DebugAudit.Test(tool.Definition IsNot Nothing, "每个动作工具都应有 FunctionModel")
+            If tool.Definition IsNot Nothing Then
+                DebugAudit.AreEqual(BotActionCatalog.ToolPrefix & tool.Action, tool.Definition.name, "工具名应为 bot_<action>")
+                If tool.Definition.parameters IsNot Nothing AndAlso tool.Definition.parameters.properties IsNot Nothing Then
+                    For Each kv As KeyValuePair(Of String, ParameterProperties) In tool.Definition.parameters.properties
+                        Dim pt As String = kv.Value.type
+                        DebugAudit.Test(pt = "string" OrElse pt = "integer" OrElse pt = "number", $"工具 {tool.Definition.name} 参数 {kv.Key} 应使用标准 JSON Schema 类型，实际 {pt}")
+                    Next
+                End If
+            End If
+        Next
+
+        ' 基础校验：通过路径
+        ExpectAction(ev, "follow", MakeArgs(), "follow 默认 speaker")
+        ExpectAction(ev, "attack", MakeArgs("ref", "1"), "attack 敌对 ref")
+        ExpectAction(ev, "attack", MakeArgs("target", "speaker_target"), "attack 玩家选中敌对目标")
+        ExpectAction(ev, "go_to", MakeArgs("ref", "2"), "go_to 非敌对 ref")
+        ExpectAction(ev, "go_to", MakeArgs("place", "inn"), "go_to place")
+        ExpectAction(ev, "go_to", MakeArgs("x", "1.5", "y", "2.5"), "go_to 坐标")
+        ExpectAction(ev, "accept_quest", MakeArgs("quest", "416"), "accept_quest near 提供的任务")
+        ExpectAction(ev, "turn_in", MakeArgs(), "turn_in 无 quest")
+        ExpectAction(ev, "turn_in", MakeArgs("quest", "416"), "turn_in 指定 quest")
+        ExpectAction(ev, "drop_quest", MakeArgs("quest", "416"), "drop_quest")
+        ExpectAction(ev, "share_quest", MakeArgs(), "share_quest 无 quest")
+        ExpectAction(ev, "emote", MakeArgs("emote", "wave"), "emote wave")
+        ExpectAction(ev, "cast", MakeArgs("spell", "Fireball", "ref", "1"), "cast damage 敌对 ref")
+        ExpectAction(ev, "cast", MakeArgs("spell", "Fireball (Rank 2)", "ref", "1"), "cast 忽略 Rank 后缀")
+        ExpectAction(ev, "cast", MakeArgs("spell", "Lesser Heal", "target", "owner"), "cast heal owner")
+        ExpectAction(ev, "order", MakeArgs("order", "sell grey"), "order 白名单")
+        ExpectAction(ev, "order", MakeArgs("order", "use mailbox"), "order 受控前缀")
+        ExpectAction(ev, "trade", MakeArgs("items", "water"), "trade items")
+        ExpectAction(ev, "step", MakeArgs("dir", "back", "yards", "99"), "step 越界应截断")
+        For Each act As String In New String() {"stay", "resume", "stop_attack", "unstuck", "sit", "stand", "mount", "dismount", "sign_charter"}
+            ExpectAction(ev, act, MakeArgs(), act & " 无参数动作")
+        Next
+
+        ' 校验数值和字段
+        Dim req As BotReplyAction = Nothing
+        Dim err As String = ""
+        DebugAudit.Test(BotActionCatalog.TryBuildAction(ev, "step", MakeArgs("dir", "back", "yards", "99"), req, err), "step yards 应截断为合法值")
+        If req IsNot Nothing Then DebugAudit.AreEqual(20, req.Yards.Value, "step yards 上限应为 20")
+        req = Nothing : err = ""
+        DebugAudit.Test(BotActionCatalog.TryBuildAction(ev, "go_to", MakeArgs("x", "1.5", "y", "2.5"), req, err), "go_to 坐标应通过")
+        If req IsNot Nothing Then
+            DebugAudit.Test(req.X.HasValue AndAlso req.Y.HasValue AndAlso Math.Abs(req.X.Value - 1.5) < 0.001, "go_to 坐标应正确解析")
+        End If
+
+        ' 拒绝路径
+        RejectAction(ev, "attack", MakeArgs("ref", "2"), "attack 非敌对 ref")
+        ExpectAction(ev, "attack", MakeArgs(), "attack 无参数时使用玩家选中的敌对目标")
+        RejectAction(ev, "go_to", MakeArgs("ref", "1"), "go_to 敌对 ref")
+        RejectAction(ev, "go_to", MakeArgs("x", "1"), "go_to 缺 y")
+        RejectAction(ev, "go_to", MakeArgs("place", "inn", "target", "speaker"), "go_to 多种目标方式")
+        RejectAction(ev, "accept_quest", MakeArgs("quest", "999"), "accept_quest 未提供任务")
+        RejectAction(ev, "accept_quest", MakeArgs(), "accept_quest 缺 quest")
+        RejectAction(ev, "drop_quest", MakeArgs(), "drop_quest 缺 quest")
+        RejectAction(ev, "emote", MakeArgs("emote", "unknown"), "非法 emote")
+        RejectAction(ev, "cast", MakeArgs("spell", "NoSuchSpell", "ref", "1"), "cast 未提供法术")
+        RejectAction(ev, "cast", MakeArgs("spell", "Fireball", "ref", "2"), "cast damage 非敌对 ref")
+        RejectAction(ev, "order", MakeArgs("order", "open trade"), "order 非白名单")
+        RejectAction(ev, "step", MakeArgs("dir", "sideways"), "step 非法 dir")
+        RejectAction(ev, "step", MakeArgs("dir", "back", "yards", "abc"), "step 非整数 yards")
+
+        Dim limited As BotEvent = Nothing
+        BotEvent.TryParse("{""id"":3004,""type"":""chat_in"",""bot"":""Brannor"",""can"":[""follow""]}", limited)
+        RejectAction(limited, "attack", MakeArgs("ref", "1"), "can 中未列出的动作")
+        DebugAudit.Test(BotActionCatalog.BuildTools(limited).Count = 1, "只应为 can 中的动作生成工具")
+
+        ' 工具会话：只记录，不写文件；最多一个动作
+        Dim session As New BotActionSession(ev)
+        Dim toolFollow As BotActionTool = session.Tools.Find(Function(t As BotActionTool) t.Action = "follow")
+        Dim toolAttack As BotActionTool = session.Tools.Find(Function(t As BotActionTool) t.Action = "attack")
+        DebugAudit.Test(toolFollow IsNot Nothing AndAlso toolAttack IsNot Nothing, "会话应包含 follow/attack 工具")
+        If toolFollow IsNot Nothing AndAlso toolAttack IsNot Nothing Then
+            Dim r1 As String = session.Invoke(toolFollow, New FunctionCall With {.name = "bot_follow", .arguments = MakeArgs("target", "owner")})
+            DebugAudit.Test(r1.Contains("queued"), "首次有效工具调用应返回 queued")
+            DebugAudit.Test(session.HasPendingAction AndAlso session.PendingAction.Action = "follow" AndAlso session.PendingAction.Target = "owner", "应记录 follow 待提交动作")
+            Dim r2 As String = session.Invoke(toolAttack, New FunctionCall With {.name = "bot_attack", .arguments = MakeArgs("ref", "1")})
+            DebugAudit.Test(r2.Contains("already_action"), "第二次动作提案应被拒绝")
+            DebugAudit.Test(session.PendingAction.Action = "follow", "第二次动作不得覆盖第一个待提交动作")
+            DebugAudit.AreEqual(2, session.ToolCalls, "工具调用次数应计数")
+        End If
+
+        ' 带动作的回复文件格式
+        TestActionReplyFile(tmp)
+
+        ' 动作提示词与上下文
+        Dim pair As PromptPair = PromptBuilder.BuildActionChatPrompt(ev)
+        DebugAudit.Test(pair.SystemPrompt.Contains("动作工具") AndAlso pair.SystemPrompt.Contains("最多调用一个"), "动作提示词应说明工具与单动作约束")
+        DebugAudit.Test(pair.UserPrompt.Contains("ref=1") AndAlso pair.UserPrompt.Contains("416=Rat Catching"), "动作提示词应包含 near 的 ref 与任务 ID")
+        DebugAudit.Test(pair.UserPrompt.Contains("Fireball(damage)") AndAlso pair.UserPrompt.Contains("kind=hostile"), "动作提示词应包含法术类别与玩家选中目标")
+
+        DebugAudit.Mark("动作工具测试完成")
+    End Sub
+
+    Private Sub TestActionReplyFile(tmp As String)
+        Dim folder As String = Path.Combine(tmp, "action_replies")
+        Dim rf As New ReplyFile(folder)
+        rf.WriteReply(New BotReply With {
+            .ReplyTo = 2002,
+            .Say = "好的，马上攻击",
+            .Channel = "say",
+            .DelayMs = 123,
+            .Action = New BotReplyAction With {.Action = "attack", .Ref = 2}
+        })
+        rf.WriteReply(New BotReply With {
+            .ReplyTo = 2003,
+            .Say = "",
+            .Channel = "party",
+            .DelayMs = 0,
+            .Action = New BotReplyAction With {.Action = "step", .Dir = "back", .Yards = 20}
+        })
+        Dim lines As String() = File.ReadAllLines(rf.RepliesPath(), Encoding.UTF8)
+        DebugAudit.Test(lines.Length = 2, "应写入 say+do 和 do-only 两行")
+
+        Using doc As JsonDocument = JsonDocument.Parse(lines(0))
+            Dim r As JsonElement = doc.RootElement
+            DebugAudit.AreEqual("attack", r.GetProperty("do").GetString(), "do 应为 attack")
+            DebugAudit.AreEqual(2, r.GetProperty("ref").GetInt32(), "ref 应为数字 2")
+            DebugAudit.Test(r.GetProperty("ref").ValueKind = JsonValueKind.Number, "ref 应为 JSON number")
+            DebugAudit.AreEqual("好的，马上攻击", r.GetProperty("say").GetString(), "say 应正确")
+        End Using
+        Using doc As JsonDocument = JsonDocument.Parse(lines(1))
+            Dim r As JsonElement = doc.RootElement
+            Dim sayElem As JsonElement
+            DebugAudit.Test(Not r.TryGetProperty("say", sayElem), "do-only 回复不应包含 say")
+            DebugAudit.AreEqual("step", r.GetProperty("do").GetString(), "do 应为 step")
+            DebugAudit.AreEqual("back", r.GetProperty("dir").GetString(), "dir 应正确")
+            DebugAudit.AreEqual(20, r.GetProperty("yards").GetInt32(), "yards 应为数字 20")
+        End Using
+    End Sub
+
+    Private Function BuildFullActionEvent() As BotEvent
+        Dim canJson As String = JsonSerializer.Serialize(BotActionCatalog.ACTIONS)
+        Dim sb As New StringBuilder()
+        sb.Append("{""id"":3001,""type"":""chat_in"",""bot"":""Brannor"",""from"":""Karrz"",""channel"":""whisper"",""text"":""跟着我攻击那只怪"",")
+        sb.Append("""level"":14,""class"":""warrior"",""race"":""dwarf"",""zone"":""艾尔文森林"",""locale"":""zhCN"",")
+        sb.Append("""owned"":1,""from_is_owner"":1,""speaker_target"":""Defias Thug"",""speaker_target_kind"":""hostile"",")
+        sb.Append("""group_order"":0,""group"":[""Brannor""],""can"":").Append(canJson).Append(",")
+        sb.Append("""near"":[{""ref"":1,""kind"":""hostile"",""name"":""Defias Thug"",""level"":12,""dist"":18,""count"":2},")
+        sb.Append("{""ref"":2,""kind"":""quest_giver"",""name"":""Mountaineer Kadrell"",""dist"":12.5,""quests"":[{""id"":416,""name"":""Rat Catching""}]},")
+        sb.Append("{""ref"":3,""kind"":""npc"",""name"":""Innkeeper Farley"",""level"":30,""dist"":25},")
+        sb.Append("{""ref"":4,""kind"":""object"",""name"":""Mailbox"",""dist"":9}],")
+        sb.Append("""spells"":[{""name"":""Fireball"",""kind"":""damage""},{""name"":""Arcane Intellect"",""kind"":""buff""},{""name"":""Lesser Heal"",""kind"":""heal""}]}")
+        Dim ev As BotEvent = Nothing
+        BotEvent.TryParse(sb.ToString(), ev)
+        Return ev
+    End Function
+
+    Private Function MakeArgs(ParamArray kv As String()) As Dictionary(Of String, String)
+        Dim d As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        Dim i As Integer = 0
+        While i + 1 < kv.Length
+            d(kv(i)) = kv(i + 1)
+            i += 2
+        End While
+        Return d
+    End Function
+
+    Private Sub ExpectAction(ev As BotEvent, act As String, args As Dictionary(Of String, String), desc As String)
+        Dim req As BotReplyAction = Nothing
+        Dim err As String = ""
+        Dim ok As Boolean = BotActionCatalog.TryBuildAction(ev, act, args, req, err)
+        DebugAudit.Test(ok AndAlso req IsNot Nothing AndAlso req.Action = act, desc & If(ok, "", "：" & err))
+    End Sub
+
+    Private Sub RejectAction(ev As BotEvent, act As String, args As Dictionary(Of String, String), desc As String, Optional expectedOk As Boolean = False)
+        Dim req As BotReplyAction = Nothing
+        Dim err As String = ""
+        Dim ok As Boolean = BotActionCatalog.TryBuildAction(ev, act, args, req, err)
+        If expectedOk Then
+            DebugAudit.Test(ok AndAlso req IsNot Nothing, desc)
+        Else
+            DebugAudit.Test(Not ok AndAlso req Is Nothing AndAlso err <> "", desc & "（实际 err=" & err & "）")
+        End If
     End Sub
 
 End Module

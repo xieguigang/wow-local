@@ -5,6 +5,26 @@ Imports System.Text.Encodings.Web
 Imports System.Text.Json
 Imports System.Threading
 
+Public Class BotNearQuest
+    Public Property Id As Integer
+    Public Property Name As String = ""
+End Class
+
+Public Class BotNearItem
+    Public Property Ref As Integer
+    Public Property Kind As String = ""
+    Public Property Name As String = ""
+    Public Property Level As Integer
+    Public Property Dist As Double
+    Public Property Count As Integer = 1
+    Public Property Quests As New List(Of BotNearQuest)()
+End Class
+
+Public Class BotSpellItem
+    Public Property Name As String = ""
+    Public Property Kind As String = ""
+End Class
+
 ''' <summary>
 ''' BotBridge 事件（events-*.jsonl 中的一行）。
 ''' 服务器协议见 src/modules/PlayerbotV2/BOT_BRIDGE.md 与 BotBridgeFormat.h。
@@ -48,6 +68,22 @@ Public Class BotEvent
     Public Property PosX As Double = 0
     Public Property PosY As Double = 0
     Public Property PosZ As Double = 0
+
+    ' 动作上下文（Playerbot.Bridge.Actions.Enable = 1 时由服务端下发）
+    Public Property CanPresent As Boolean
+    Public Property Can As New List(Of String)()
+    Public Property Near As New List(Of BotNearItem)()
+    Public Property Spells As New List(Of BotSpellItem)()
+    Public Property SpeakerTarget As String = ""
+    Public Property SpeakerTargetKind As String = ""
+    Public Property GroupOrder As Integer = 0
+    Public Property Group As New List(Of String)()
+
+    ' action_result 事件字段
+    Public Property ActionAct As String = ""
+    Public Property ActionOk As Boolean
+    Public Property ActionWhy As String = ""
+    Public Property ActionReplyTo As ULong = 0
 
     Private Sub New(root As JsonElement)
         Me.Root = root
@@ -95,6 +131,7 @@ Public Class BotEvent
                 HasPos = True
             End If
         End If
+        ParseActionContext(root)
     End Sub
 
     Public Shared Function TryParse(line As String, ByRef result As BotEvent) As Boolean
@@ -170,6 +207,108 @@ Public Class BotEvent
             End Select
         End If
         Return False
+    End Function
+
+    Private Sub ParseActionContext(root As JsonElement)
+        Dim v As JsonElement
+
+        If root.TryGetProperty("can", v) AndAlso v.ValueKind = JsonValueKind.Array Then
+            CanPresent = True
+            For Each item As JsonElement In v.EnumerateArray()
+                If item.ValueKind = JsonValueKind.String Then
+                    Dim s As String = If(item.GetString(), "").Trim().ToLowerInvariant()
+                    If s <> "" AndAlso Not Can.Contains(s) Then Can.Add(s)
+                End If
+            Next
+        End If
+
+        If root.TryGetProperty("near", v) AndAlso v.ValueKind = JsonValueKind.Array Then
+            For Each item As JsonElement In v.EnumerateArray()
+                If item.ValueKind <> JsonValueKind.Object Then Continue For
+                Dim n As New BotNearItem With {
+                    .Ref = FieldInt(item, "ref"),
+                    .Kind = FieldString(item, "kind").Trim().ToLowerInvariant(),
+                    .Name = FieldString(item, "name"),
+                    .Level = FieldInt(item, "level"),
+                    .Dist = FieldDouble(item, "dist"),
+                    .Count = Math.Max(1, FieldInt(item, "count"))
+                }
+                Dim qs As JsonElement
+                If item.TryGetProperty("quests", qs) AndAlso qs.ValueKind = JsonValueKind.Array Then
+                    For Each q As JsonElement In qs.EnumerateArray()
+                        If q.ValueKind <> JsonValueKind.Object Then Continue For
+                        n.Quests.Add(New BotNearQuest With {
+                            .Id = FieldInt(q, "id"),
+                            .Name = FieldString(q, "name")
+                        })
+                    Next
+                End If
+                Near.Add(n)
+            Next
+        End If
+
+        If root.TryGetProperty("spells", v) AndAlso v.ValueKind = JsonValueKind.Array Then
+            For Each item As JsonElement In v.EnumerateArray()
+                If item.ValueKind <> JsonValueKind.Object Then Continue For
+                Dim s As String = FieldString(item, "name")
+                If s = "" Then Continue For
+                Spells.Add(New BotSpellItem With {
+                    .Name = s,
+                    .Kind = FieldString(item, "kind").Trim().ToLowerInvariant()
+                })
+            Next
+        End If
+
+        SpeakerTarget = GetString("speaker_target")
+        SpeakerTargetKind = GetString("speaker_target_kind").Trim().ToLowerInvariant()
+        GroupOrder = GetInt("group_order")
+
+        If root.TryGetProperty("group", v) AndAlso v.ValueKind = JsonValueKind.Array Then
+            For Each item As JsonElement In v.EnumerateArray()
+                If item.ValueKind = JsonValueKind.String Then
+                    Dim s As String = If(item.GetString(), "").Trim()
+                    If s <> "" Then Group.Add(s)
+                End If
+            Next
+        End If
+
+        ActionAct = GetString("act")
+        ActionOk = GetFlag("ok")
+        ActionWhy = GetString("why")
+        ActionReplyTo = GetULong("reply_to")
+    End Sub
+
+    Private Shared Function FieldString(el As JsonElement, name As String, Optional def As String = "") As String
+        Dim v As JsonElement
+        If el.TryGetProperty(name, v) Then
+            Select Case v.ValueKind
+                Case JsonValueKind.String
+                    Return If(v.GetString(), def)
+                Case JsonValueKind.Number, JsonValueKind.True, JsonValueKind.False
+                    Return v.GetRawText()
+            End Select
+        End If
+        Return def
+    End Function
+
+    Private Shared Function FieldInt(el As JsonElement, name As String) As Integer
+        Dim v As JsonElement
+        If el.TryGetProperty(name, v) Then
+            Dim i As Integer
+            If v.ValueKind = JsonValueKind.Number AndAlso v.TryGetInt32(i) Then Return i
+            If v.ValueKind = JsonValueKind.String AndAlso Integer.TryParse(v.GetString(), i) Then Return i
+        End If
+        Return 0
+    End Function
+
+    Private Shared Function FieldDouble(el As JsonElement, name As String) As Double
+        Dim v As JsonElement
+        If el.TryGetProperty(name, v) Then
+            Dim d As Double
+            If v.ValueKind = JsonValueKind.Number AndAlso v.TryGetDouble(d) Then Return d
+            If v.ValueKind = JsonValueKind.String AndAlso Double.TryParse(v.GetString(), d) Then Return d
+        End If
+        Return 0
     End Function
 
 End Class
@@ -299,6 +438,79 @@ Public Class EventTail
 End Class
 
 ''' <summary>
+''' replies.jsonl 中的动作字段（与 BotBridgeFormat.h 的 Reply::action 对应）。
+''' </summary>
+Public Class BotReplyAction
+    Public Property Action As String = ""
+    Public Property Target As String = ""
+    Public Property Ref As Integer? = Nothing
+    Public Property Quest As Integer? = Nothing
+    Public Property Emote As String = ""
+    Public Property Spell As String = ""
+    Public Property Place As String = ""
+    Public Property Order As String = ""
+    Public Property Items As String = ""
+    Public Property Dir As String = ""
+    Public Property Yards As Integer? = Nothing
+    Public Property X As Double? = Nothing
+    Public Property Y As Double? = Nothing
+    Public Property Z As Double? = Nothing
+
+    Public Function ToDictionary() As Dictionary(Of String, Object)
+        Dim d As New Dictionary(Of String, Object)()
+        If String.IsNullOrWhiteSpace(Action) Then Return d
+        d("do") = Action.Trim().ToLowerInvariant()
+        If Not String.IsNullOrEmpty(Target) Then d("target") = Target
+        If Ref.HasValue Then d("ref") = Ref.Value
+        If Quest.HasValue Then d("quest") = Quest.Value
+        If Not String.IsNullOrEmpty(Emote) Then d("emote") = Emote
+        If Not String.IsNullOrEmpty(Spell) Then d("spell") = Spell
+        If Not String.IsNullOrEmpty(Place) Then d("place") = Place
+        If Not String.IsNullOrEmpty(Order) Then d("order") = Order
+        If Not String.IsNullOrEmpty(Items) Then d("items") = Items
+        If Not String.IsNullOrEmpty(Dir) Then d("dir") = Dir
+        If Yards.HasValue Then d("yards") = Yards.Value
+        If X.HasValue Then d("x") = X.Value
+        If Y.HasValue Then d("y") = Y.Value
+        If Z.HasValue Then d("z") = Z.Value
+        Return d
+    End Function
+
+    Public Function Describe() As String
+        If String.IsNullOrWhiteSpace(Action) Then Return ""
+        Dim parts As New List(Of String) From {Action.Trim().ToLowerInvariant()}
+        If Not String.IsNullOrEmpty(Target) Then parts.Add("target=" & Target)
+        If Ref.HasValue Then parts.Add("ref=" & Ref.Value)
+        If Quest.HasValue Then parts.Add("quest=" & Quest.Value)
+        If Not String.IsNullOrEmpty(Emote) Then parts.Add("emote=" & Emote)
+        If Not String.IsNullOrEmpty(Spell) Then parts.Add("spell=" & Spell)
+        If Not String.IsNullOrEmpty(Place) Then parts.Add("place=" & Place)
+        If Not String.IsNullOrEmpty(Order) Then parts.Add("order=" & Order)
+        If Not String.IsNullOrEmpty(Items) Then parts.Add("items=" & Items)
+        If Not String.IsNullOrEmpty(Dir) Then parts.Add("dir=" & Dir)
+        If Yards.HasValue Then parts.Add("yards=" & Yards.Value)
+        If X.HasValue AndAlso Y.HasValue Then parts.Add($"x={X.Value},y={Y.Value}")
+        If Z.HasValue Then parts.Add("z=" & Z.Value)
+        Return String.Join(" ", parts.ToArray())
+    End Function
+End Class
+
+Public Class BotReply
+    Public Property ReplyTo As ULong = 0
+    Public Property Bot As String = ""
+    Public Property Say As String = ""
+    Public Property Channel As String = ""
+    Public Property DelayMs As Integer = -1
+    Public Property Action As BotReplyAction = Nothing
+
+    Public ReadOnly Property HasAction As Boolean
+        Get
+            Return Action IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(Action.Action)
+        End Get
+    End Property
+End Class
+
+''' <summary>
 ''' 向 BotBridge/replies.jsonl 追加回复行与心跳（touch）。
 ''' 每次 open-append-close，UTF-8 无 BOM，以 \n 结尾，中文不转义。
 ''' </summary>
@@ -341,15 +553,37 @@ Public Class ReplyFile
     End Sub
 
     Public Sub WriteReply(replyTo As ULong, say As String, Optional channel As String = Nothing, Optional delayMs As Integer = -1)
-        If String.IsNullOrWhiteSpace(say) Then Return
-        say = say.Replace("|", " ").Replace("｜", " ").Trim()
-        If say = "" Then Return
-        Dim d As New Dictionary(Of String, Object) From {
-            {"reply_to", replyTo},
-            {"say", say}
-        }
-        If Not String.IsNullOrEmpty(channel) Then d("channel") = channel
-        If delayMs >= 0 Then d("delay_ms") = Math.Min(10000, delayMs)
+        WriteReply(New BotReply With {
+            .ReplyTo = replyTo,
+            .Say = say,
+            .Channel = If(channel, ""),
+            .DelayMs = delayMs
+        })
+    End Sub
+
+    ''' <summary>
+    ''' 写一条带可选动作的回复：允许 say + do、do only（say 为空）和纯 say。
+    ''' 一个事件最终只写一行，动作字段紧跟在普通回复字段之后。
+    ''' </summary>
+    Public Sub WriteReply(reply As BotReply)
+        If reply Is Nothing Then Return
+
+        Dim say As String = If(reply.Say, "")
+        If say <> "" Then say = say.Replace("|", " ").Replace("｜", " ").Trim()
+        Dim hasAction As Boolean = reply.HasAction
+        If say = "" AndAlso Not hasAction Then Return
+
+        Dim d As New Dictionary(Of String, Object)()
+        If reply.ReplyTo > 0 Then d("reply_to") = reply.ReplyTo
+        If Not String.IsNullOrWhiteSpace(reply.Bot) Then d("bot") = reply.Bot.Trim()
+        If say <> "" Then d("say") = say
+        If Not String.IsNullOrEmpty(reply.Channel) Then d("channel") = reply.Channel
+        If reply.DelayMs >= 0 Then d("delay_ms") = Math.Min(10000, reply.DelayMs)
+        If hasAction Then
+            For Each kv As KeyValuePair(Of String, Object) In reply.Action.ToDictionary()
+                d(kv.Key) = kv.Value
+            Next
+        End If
         AppendLine(d)
     End Sub
 

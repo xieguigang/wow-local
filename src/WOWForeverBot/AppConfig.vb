@@ -24,6 +24,9 @@ Public Class AppConfig
     Public Property PlayerFaction As String = ""
     Public Property DiscussionEnabled As Boolean = True
     Public Property DiscussionIntervalMs As Integer = 2000
+    Public Property ActionsEnabled As Boolean = False
+    Public Property ActionMaxAgeSec As Integer = 25
+    Public Property ActionToolMaxRounds As Integer = 4
     Public Property LogFile As String = "llmbot.log"
 
     Public Shared Function Load(configPath As String) As AppConfig
@@ -56,6 +59,9 @@ Public Class AppConfig
                     Case "playerfaction" : c.PlayerFaction = v.Trim().ToLowerInvariant()
                     Case "discussionenabled" : c.DiscussionEnabled = ParseBool(v)
                     Case "discussionintervalms" : c.DiscussionIntervalMs = Math.Max(250, Math.Min(60000, CInt(Val(v))))
+                    Case "actionsenabled" : c.ActionsEnabled = ParseBool(v)
+                    Case "actionmaxagesec" : c.ActionMaxAgeSec = Math.Max(5, Math.Min(60, CInt(Val(v))))
+                    Case "actiontoolmaxrounds" : c.ActionToolMaxRounds = Math.Max(4, Math.Min(12, CInt(Val(v))))
                     Case "logfile" : rawLog = Environment.ExpandEnvironmentVariables(v)
                 End Select
             Next

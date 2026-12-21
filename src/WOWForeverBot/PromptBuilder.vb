@@ -66,6 +66,110 @@ Public Class PromptBuilder
         Return New PromptPair With {.SystemPrompt = sys.ToString().Trim(), .UserPrompt = user.ToString().Trim()}
     End Function
 
+    ''' <summary>
+    ''' 带动作工具模式的 chat_in 提示词：正文仍只输出一句台词，需要动作时通过工具提交；
+    ''' 同时提供精确的 can / near(ref, quest id) / spells / speaker_target / 权限上下文，避免模型猜参数。
+    ''' </summary>
+    Public Shared Function BuildActionChatPrompt(ev As BotEvent) As PromptPair
+        Dim bot As String = If(String.IsNullOrEmpty(ev.Bot), "某人", ev.Bot)
+        Dim speaker As String = If(String.IsNullOrEmpty(ev.From), "附近的人", ev.From)
+        Dim cls As String = If(String.IsNullOrEmpty(ev.ClassName), "冒险者", ev.ClassName)
+        Dim race As String = If(String.IsNullOrEmpty(ev.Race), "", ev.Race)
+        Dim zone As String = If(String.IsNullOrEmpty(ev.Zone), "艾泽拉斯", ev.Zone)
+        Dim area As String = If(String.IsNullOrEmpty(ev.Area), "", "·" & ev.Area)
+        Dim channel As String = If(String.IsNullOrEmpty(ev.Channel), "say", ev.Channel)
+
+        Dim sys As New StringBuilder()
+        sys.AppendLine($"你是《魔兽世界》里的玩家角色「{bot}」：{ev.Level}级{race}{cls}，当前在{zone}{area}。")
+        sys.AppendLine(PersonaFor(bot, race, cls))
+        sys.AppendLine("你在游戏频道里和其他玩家或角色自然聊天，保持角色扮演，像真人玩家一样简短回应。")
+        sys.AppendLine(LanguageInstruction(ev.Locale, ev.Text))
+        sys.AppendLine("动作工具规则：当玩家要求你做动作时，调用提供的 bot_* 工具；一条回复最多调用一个动作工具，只使用当前可用动作和真实给出的 ref/任务 ID/法术名。工具调用只是提交动作请求，不代表动作已经完成；最终正文只输出一句符合情境的简短台词，不要输出 JSON、工具名、函数调用标记、括号动作或解释，不要提及自己是 AI、模型或程序。")
+        If Not String.IsNullOrEmpty(ev.Prompt) Then
+            sys.AppendLine("【服务器提供的角色与情境说明】")
+            sys.AppendLine(ev.Prompt)
+        End If
+
+        Dim user As New StringBuilder()
+        If Not String.IsNullOrEmpty(ev.Doing) Then user.AppendLine($"（你正在做：{ev.Doing}）")
+        If Not String.IsNullOrEmpty(ev.Weather) OrElse Not String.IsNullOrEmpty(ev.TimeOfDay) Then
+            user.AppendLine($"（天气：{If(String.IsNullOrEmpty(ev.Weather), "未知", ev.Weather)}；时间：{If(String.IsNullOrEmpty(ev.TimeOfDay), "未知", ev.TimeOfDay)}）")
+        End If
+        Dim questName As String = DescribeQuestName(ev)
+        If questName <> "" Then user.AppendLine($"（你当前的任务：{questName}）")
+        Dim contextText As String = DescribeActionContext(ev)
+        If contextText <> "" Then user.AppendLine(contextText)
+        user.AppendLine($"频道：{channel}；「{speaker}」对你说：{ev.Text}")
+        user.AppendLine($"请以「{bot}」的身份回应「{speaker}」；需要动作时先调用动作工具，最终只输出一句台词。")
+
+        Return New PromptPair With {.SystemPrompt = sys.ToString().Trim(), .UserPrompt = user.ToString().Trim()}
+    End Function
+
+    ''' <summary>
+    ''' 动作模式下的精确上下文：可用动作、near 的 ref/任务 ID、法术名称与类别、玩家选中目标和权限信息。
+    ''' </summary>
+    Public Shared Function DescribeActionContext(ev As BotEvent) As String
+        If ev Is Nothing Then Return ""
+        Dim sb As New StringBuilder()
+
+        If ev.CanPresent AndAlso ev.Can.Count > 0 Then
+            sb.AppendLine("当前可用动作(can)：" & String.Join(", ", ev.Can.ToArray()))
+        End If
+
+        If ev.Near IsNot Nothing AndAlso ev.Near.Count > 0 Then
+            Dim items As New List(Of String)()
+            For Each n As BotNearItem In ev.Near
+                If n Is Nothing OrElse n.Ref <= 0 Then Continue For
+                Dim kind As String = If(n.Kind, "").Trim().ToLowerInvariant()
+                Dim kindText As String = kind
+                Select Case kind
+                    Case "hostile" : kindText = "敌对怪物"
+                    Case "quest_giver" : kindText = "任务发布者"
+                    Case "npc" : kindText = "NPC"
+                    Case "object" : kindText = "物体"
+                End Select
+                Dim parts As New StringBuilder()
+                parts.Append($"ref={n.Ref} {kindText} {n.Name}")
+                Dim extra As New List(Of String)()
+                If n.Level > 0 Then extra.Add($"{n.Level}级")
+                If n.Dist > 0 Then extra.Add($"{Math.Round(n.Dist)}码")
+                If n.Count > 1 Then extra.Add($"约{n.Count}只")
+                If extra.Count > 0 Then parts.Append("（" & String.Join("，", extra.ToArray()) & "）")
+                If n.Quests IsNot Nothing AndAlso n.Quests.Count > 0 Then
+                    Dim qs As New List(Of String)()
+                    For Each q As BotNearQuest In n.Quests
+                        If q IsNot Nothing AndAlso q.Id > 0 Then qs.Add($"{q.Id}={q.Name}")
+                    Next
+                    If qs.Count > 0 Then parts.Append("，可接任务：" & String.Join("；", qs.ToArray()))
+                End If
+                items.Add(parts.ToString())
+            Next
+            If items.Count > 0 Then sb.AppendLine("附近目标(near)：" & String.Join("；", items.ToArray()))
+        End If
+
+        If ev.Spells IsNot Nothing AndAlso ev.Spells.Count > 0 Then
+            Dim sp As New List(Of String)()
+            For Each s As BotSpellItem In ev.Spells
+                If s Is Nothing OrElse String.IsNullOrEmpty(s.Name) Then Continue For
+                sp.Add($"{s.Name}({s.Kind})")
+            Next
+            If sp.Count > 0 Then sb.AppendLine("可用法术(spells)：" & String.Join("，", sp.ToArray()))
+        End If
+
+        If Not String.IsNullOrEmpty(ev.SpeakerTarget) OrElse Not String.IsNullOrEmpty(ev.SpeakerTargetKind) Then
+            sb.AppendLine($"玩家当前选中目标：{ev.SpeakerTarget}（kind={ev.SpeakerTargetKind}）")
+        End If
+
+        Dim perms As New List(Of String)()
+        perms.Add($"owned={If(ev.Owned, 1, 0)}")
+        perms.Add($"from_is_owner={If(ev.FromIsOwner, 1, 0)}")
+        If ev.GroupOrder > 0 Then perms.Add($"group_order={ev.GroupOrder}")
+        If ev.Group IsNot Nothing AndAlso ev.Group.Count > 0 Then perms.Add("group=" & String.Join(",", ev.Group.ToArray()))
+        sb.AppendLine("权限/队伍上下文：" & String.Join("，", perms.ToArray()))
+
+        Return sb.ToString().Trim()
+    End Function
+
     Public Shared Function BuildTalkPrompt(ev As BotEvent) As PromptPair
         Dim bot As String = If(String.IsNullOrEmpty(ev.Bot), "某人", ev.Bot)
         Dim cls As String = If(String.IsNullOrEmpty(ev.ClassName), "冒险者", ev.ClassName)
