@@ -2,34 +2,36 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <RootNamespace>LLMBot</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
-    <RootNamespace></RootNamespace>
-    <AssemblyName>WOWForeverBot</AssemblyName>
-    <OptionStrict>On</OptionStrict>
+    <AssemblyName>LLMBot</AssemblyName>
+    <OptionStrict>Off</OptionStrict>
     <OptionInfer>On</OptionInfer>
     <OptionExplicit>On</OptionExplicit>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <Deterministic>true</Deterministic>
-    <RemoveIntegerChecks>true</RemoveIntegerChecks>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <Platforms>AnyCPU;x64</Platforms>
-    <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MySql.Data" Version="26.10.0" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="G:\GCModeller\src\runtime\sciBASIC#\Microsoft.VisualBasic.Core\src\Core.vbproj" />
-    <ProjectReference Include="G:\GCModeller\src\runtime\sciBASIC#\Data\BinaryData\Protobuf\Protobuf.vbproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="..\..\configs\WOWForeverBot.ini" Link="WOWForeverBot.ini">
+    <None Update="LLMBot.ini">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Ollama">
+      <HintPath>G:\LLMs\src\Ollama\bin\Debug\net10.0\Ollama.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.VisualBasic.Runtime">
+      <HintPath>G:\LLMs\src\Ollama\bin\Debug\net10.0\Microsoft.VisualBasic.Runtime.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.VisualBasic.MIME.application.json">
+      <HintPath>G:\LLMs\src\Ollama\bin\Debug\net10.0\Microsoft.VisualBasic.MIME.application.json.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
 
 </Project>

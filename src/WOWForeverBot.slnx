@@ -3,21 +3,7 @@
     <Platform Name="Any CPU" />
     <Platform Name="x64" />
   </Configurations>
-  <Folder Name="/framework/">
-    <Project Path="G:/GCModeller/src/runtime/sciBASIC#/Data/BinaryData/BinaryData/binarydata-netcore5.vbproj">
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
-    <Project Path="G:/GCModeller/src/runtime/sciBASIC#/Data/BinaryData/Protobuf/Protobuf.vbproj">
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
-    <Project Path="G:/GCModeller/src/runtime/sciBASIC#/Microsoft.VisualBasic.Core/src/Core.vbproj">
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
-  </Folder>
-  <Project Path="../test/test.vbproj" Id="0b340549-2843-468b-b9df-43b688ed10f3">
-    <Platform Solution="Debug|x64" Project="x64" />
-  </Project>
-  <Project Path="WOWForeverBot/WOWForeverBot.vbproj">
+  <Project Path="LLMBot.vbproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
 </Solution>

@@ -1,284 +1,178 @@
-Imports System
+Imports System.Diagnostics
 Imports System.IO
-Imports System.Linq
-Imports System.Net.Sockets
 Imports System.Text
+Imports System.Threading
 Imports System.Threading.Tasks
-Imports WOWForeverBot.Auth
-Imports WOWForeverBot.Core
-Imports WOWForeverBot.Database
-Imports WOWForeverBot.Fleet
-Imports WOWForeverBot.Hire
-Imports WOWForeverBot.Persistence
 
-Namespace WOWForeverBot
+Module Program
 
-    Module Program
+    Private ReadOnly _cts As New CancellationTokenSource()
 
-        Function Main(args As String()) As Integer
-            Dim configPath As String = AppConfig.FindConfigPath(AppContext.BaseDirectory)
-            For i As Integer = 0 To args.Length - 1
-                If args(i).Equals("--config", StringComparison.OrdinalIgnoreCase) AndAlso i + 1 < args.Length Then
-                    configPath = args(i + 1)
+    Function Main(args As String()) As Integer
+        Try
+            Console.OutputEncoding = Encoding.UTF8
+        Catch
+        End Try
+
+        Dim configPath As String = Path.Combine(AppContext.BaseDirectory, "LLMBot.ini")
+        Dim runSelfTest As Boolean = False
+        Dim testLlm As Boolean = False
+        Dim bridgeOverride As String = Nothing
+        Dim llmOverride As String = Nothing
+
+        Dim i As Integer = 0
+        While i < args.Length
+            Select Case args(i).ToLowerInvariant()
+                Case "--config"
+                    i += 1
+                    If i < args.Length Then configPath = args(i)
+                Case "--bridge"
+                    i += 1
+                    If i < args.Length Then bridgeOverride = args(i)
+                Case "--llm"
+                    i += 1
+                    If i < args.Length Then llmOverride = args(i)
+                Case "--selftest"
+                    runSelfTest = True
+                Case "--test-llm"
+                    testLlm = True
+                Case "--help", "-h", "/?"
+                    PrintHelp()
+                    Return 0
+            End Select
+            i += 1
+        End While
+
+        If runSelfTest Then
+            Return SelfTest.RunAll(Path.Combine(AppContext.BaseDirectory, "selftest-report.json"))
+        End If
+
+        Dim cfg As AppConfig = AppConfig.Load(configPath)
+        If Not String.IsNullOrWhiteSpace(bridgeOverride) Then cfg.BridgeFolder = bridgeOverride
+        If Not String.IsNullOrWhiteSpace(llmOverride) Then cfg.LlmIni = llmOverride
+        Log.FilePath = cfg.LogFile
+
+        If Not File.Exists(cfg.LlmIni) Then
+            Log.Info($"找不到 llm 配置文件: {cfg.LlmIni}")
+            Return 2
+        End If
+
+        If testLlm Then Return RunLlmTestAsync(cfg).GetAwaiter().GetResult()
+
+        ' 单实例保护：避免同时运行多个 LLMBot 对同一批事件重复调用 LLM 和重复回复
+        Dim singleInstance As Mutex = Nothing
+        Dim createdNew As Boolean = False
+        Try
+            singleInstance = New Mutex(True, "Global\LLMBot_SingleInstance", createdNew)
+        Catch ex As Exception
+            Log.Info($"创建单实例互斥量失败，忽略: {ex.Message}")
+            createdNew = True
+        End Try
+        If Not createdNew Then
+            Log.Info("已有另一个 LLMBot 实例在运行，本实例退出。")
+            Return 3
+        End If
+
+        Try
+            Return RunLoopAsync(cfg).GetAwaiter().GetResult()
+        Finally
+            If singleInstance IsNot Nothing Then
+                Try
+                    singleInstance.ReleaseMutex()
+                    singleInstance.Dispose()
+                Catch
+                End Try
+            End If
+        End Try
+    End Function
+
+    Private Sub PrintHelp()
+        Console.WriteLine("LLMBot - 通过 BotBridge 文件桥 + DeepSeek 让服务器中的机器人聊天")
+        Console.WriteLine()
+        Console.WriteLine("  LLMBot.exe                  运行机器人聊天循环")
+        Console.WriteLine("  LLMBot.exe --selftest       运行离线自检并生成 selftest-report.json")
+        Console.WriteLine("  LLMBot.exe --test-llm       仅测试一次 DeepSeek/llm.ini 调用")
+        Console.WriteLine("  --config <file>             指定 LLMBot.ini 路径")
+        Console.WriteLine("  --bridge <folder>           覆盖 BotBridge 目录")
+        Console.WriteLine("  --llm <file>                覆盖 llm.ini 路径")
+    End Sub
+
+    Private Async Function RunLlmTestAsync(cfg As AppConfig) As Task(Of Integer)
+        Dim invoker As New LlmInvoker(cfg.LlmIni)
+        Log.Info($"LLM 测试: provider={invoker.ProviderName}, model={invoker.ModelName}")
+        Dim sw As Stopwatch = Stopwatch.StartNew()
+        Dim reply As String = Await invoker.AskAsync(
+            "你是一个游戏聊天助手。只输出一句简短台词，不要解释，不要输出引号。",
+            "用简体中文说一句《魔兽世界》风格的开场白。",
+            30)
+        Log.Info($"耗时 {sw.Elapsed.TotalSeconds:0.0}s，返回: {reply}")
+        Return If(String.IsNullOrWhiteSpace(reply), 1, 0)
+    End Function
+
+    Private Async Function RunLoopAsync(cfg As AppConfig) As Task(Of Integer)
+        ' LLMClient 流式输出会直接 Console.Write，多个并发请求会互相穿插扰乱日志；
+        ' 这里把原始控制台输出隐藏，仅由 Log 输出带时间/频道/机器人标签的完整回复。
+        Dim realOut As TextWriter = Console.Out
+        Log.ConsoleWriter = realOut
+        Try
+            Console.SetOut(TextWriter.Null)
+        Catch
+        End Try
+
+        Dim invoker As New LlmInvoker(cfg.LlmIni)
+        Dim replies As New ReplyFile(cfg.BridgeFolder)
+        Dim service As New ChatService(cfg, replies, invoker)
+        Dim tail As New EventTail(cfg.BridgeFolder)
+        Call service.SeedFromBridgeFolder(cfg.BridgeFolder)
+
+        AddHandler Console.CancelKeyPress,
+            Sub(sender, e)
+                e.Cancel = True
+                _cts.Cancel()
+            End Sub
+
+        Log.Info("LLMBot 启动")
+        Log.Info($"桥接目录: {cfg.BridgeFolder}")
+        Log.Info($"LLM 配置: {cfg.LlmIni} (provider={invoker.ProviderName}, model={invoker.ModelName})")
+        Log.Info($"并发: workers={cfg.Workers}, chat={cfg.ChatEnabled}, talk={cfg.TalkEnabled}, moment={cfg.MomentsEnabled}, raid_line={cfg.RaidLineEnabled}")
+
+        replies.Ping()
+        Dim lastPing As DateTime = DateTime.UtcNow
+        Dim lastWarn As DateTime = DateTime.MinValue
+
+        Try
+            While Not _cts.IsCancellationRequested
+                Dim events As List(Of BotEvent) = tail.Poll()
+                If events.Count > 0 Then
+                    For Each ev As BotEvent In events
+                        service.Handle(ev)
+                    Next
                 End If
-            Next
 
-            Dim cfg As AppConfig = AppConfig.Load(configPath)
-            Dim mode As String = If(args.Length > 0 AndAlso Not args(0).StartsWith("--"), args(0), "probe")
+                service.TickDiscussion()
 
-            Try
-                Select Case mode.ToLowerInvariant()
-                    Case "probe", "check"
-                        Return Probe(cfg)
-                    Case "schema"
-                        Return DumpSchema(cfg)
-                    Case "authdb"
-                        Return DumpAuthSchema(cfg)
-                    Case "auth"
-                        Return AuthServer.Run(cfg)
-                    Case "bnetauth"
-                        Return BnetAuthServer.Run(cfg)
-                    Case "authsmoke"
-                        Return AuthSmoke(cfg)
-                    Case "serve"
-                        Return RunBoth(cfg)
-                    Case "list"
-                        Return ListBots(cfg, If(args.Length > 1, ParseInt(args(1), 20), 20))
-                    Case "emit"
-                        If args.Length < 4 Then
-                            Console.Error.WriteLine("Usage: WOWForeverBot emit <guid> <type> <detail>")
-                            Return 2
-                        End If
-                        Return If(Emit(cfg, CULng(ParseInt(args(1), 0)), args(2), args(3)), 0, 1)
-                    Case "once"
-                        Return Once(cfg)
-                    Case "migration"
-                        Return Migration(cfg, args.Contains("--apply"))
-                    Case "fleet"
-                        Return Fleet(cfg)
-                    Case "texts"
-                        Return Texts(cfg, If(args.Length > 1, args(1), "hello"))
-                    Case "hire"
-                        Return Hire(cfg)
-                    Case Else
-                        Console.Error.WriteLine("Usage: WOWForeverBot [probe|schema|list|emit|once|migration|fleet|texts|hire|serve] [--config path]")
-                        Return 2
-                End Select
-            Catch ex As Exception
-                Console.Error.WriteLine(ex.ToString())
-                Return 1
-            End Try
-        End Function
-
-        Private Function Probe(cfg As AppConfig) As Integer
-            Dim db As New MySqlGateway(cfg)
-            Console.WriteLine($"MySQL {db.ServerVersion()} @ {cfg.Hostname}:{cfg.Port}")
-
-            Dim databases As List(Of String) = db.ListDatabases()
-            Console.WriteLine("Databases: " & String.Join(", ", databases))
-
-            For Each name As String In {cfg.CharactersDatabase, cfg.SharedDatabase}
-                If Not databases.Contains(name, StringComparer.OrdinalIgnoreCase) Then
-                    Console.WriteLine($"[{name}] not present")
-                    Continue For
+                If DateTime.UtcNow - lastPing > TimeSpan.FromSeconds(20) Then
+                    replies.Ping()
+                    lastPing = DateTime.UtcNow
                 End If
-                Dim tables As List(Of String) = db.ListTables(name)
-                Dim botTables As List(Of String) = tables.Where(Function(t) t.StartsWith("playerbot_v2", StringComparison.OrdinalIgnoreCase)).ToList()
-                Console.WriteLine($"[{name}] tables={tables.Count}, playerbot_v2={botTables.Count}")
-                If botTables.Count > 0 Then Console.WriteLine("  " & String.Join(", ", botTables.Take(12)))
-            Next
 
-            If databases.Contains(cfg.CharactersDatabase, StringComparer.OrdinalIgnoreCase) Then
-                Dim version As List(Of String()) = db.Query("SELECT MAX(version) FROM playerbot_v2_schema_version", cfg.CharactersDatabase)
-                If version.Count > 0 Then Console.WriteLine("Character-side migration version: " & version(0)(0))
-                Dim bots As List(Of String()) = db.Query("SELECT COUNT(*) FROM playerbot_v2_character", cfg.CharactersDatabase)
-                If bots.Count > 0 Then Console.WriteLine("Bot characters: " & bots(0)(0))
-            End If
-            Return 0
-        End Function
+                If tail.LastFileName Is Nothing AndAlso DateTime.UtcNow - lastWarn > TimeSpan.FromSeconds(15) Then
+                    lastWarn = DateTime.UtcNow
+                    Log.Info($"等待事件文件: {Path.Combine(cfg.BridgeFolder, "events-*.jsonl")} （请确认服务器已启用 Playerbot.Bridge.Enable = 1 并已 reload config 或重启）")
+                End If
 
-        Private Function DumpSchema(cfg As AppConfig) As Integer
-            Dim db As New MySqlGateway(cfg)
-            Dim tables As String() = {
-                "playerbot_v2_character", "playerbot_v2_personality", "playerbot_v2_account",
-                "playerbot_v2_hire_pref", "playerbot_v2_owner_language", "playerbot_v2_owner_tactics",
-                "characters"
-            }
-            For Each table As String In tables
-                Console.WriteLine("=== " & table & " ===")
-                For Each row As String() In db.Query("DESCRIBE " & table, cfg.CharactersDatabase)
-                    Console.WriteLine("  " & String.Join(" | ", row))
-                Next
-                Dim sample As List(Of String()) = db.Query("SELECT * FROM " & table & " LIMIT 1", cfg.CharactersDatabase)
-                If sample.Count > 0 Then Console.WriteLine("  SAMPLE: " & String.Join(" | ", sample(0)))
-            Next
-            Return 0
-        End Function
+                Await Task.Delay(cfg.PollMs, _cts.Token)
+            End While
+        Catch ex As OperationCanceledException
+        Catch ex As Exception
+            Log.Info($"主循环异常: {ex.GetType().Name}: {ex.Message}")
+            Return 1
+        End Try
 
-        Private Function DumpAuthSchema(cfg As AppConfig) As Integer
-            Dim db As New MySqlGateway(cfg)
-            Console.WriteLine("Tables: " & String.Join(", ", db.ListTables(cfg.AuthDatabase)))
-            For Each table As String In {"account", "battlenet_accounts", "realmlist"}
-                Console.WriteLine("=== " & table & " ===")
-                For Each row As String() In db.Query("DESCRIBE " & table, cfg.AuthDatabase)
-                    Console.WriteLine("  " & String.Join(" | ", row))
-                Next
-                Dim sample As List(Of String()) = db.Query("SELECT * FROM " & table & " LIMIT 1", cfg.AuthDatabase)
-                If sample.Count > 0 Then Console.WriteLine("  SAMPLE: " & String.Join(" | ", sample(0)))
-            Next
-            Return 0
-        End Function
+        Log.Info("正在停止，等待进行中的请求结束...")
+        service.Shutdown()
+        Log.Info("LLMBot 已停止")
+        Return 0
+    End Function
 
-        Private Function ParseInt(text As String, fallback As Integer) As Integer
-            Dim n As Integer = 0
-            Return If(Integer.TryParse(text, n), n, fallback)
-        End Function
-
-        Private Function ListBots(cfg As AppConfig, limit As Integer) As Integer
-            Dim server As New BotServer(cfg)
-            server.Load(limit)
-            For Each bot As BotRecord In server.Repository.LoadBots(limit)
-                Console.WriteLine($"{bot.Guid,10}  {bot.Name,-16}  {bot.ClassName,-10}  lvl={bot.Level,2}  " &
-                                  $"owner={bot.OwnerAccountId}  seed={bot.RngSeed}  state={bot.SpawnState}")
-            Next
-            Return 0
-        End Function
-
-        Private Function Emit(cfg As AppConfig, guid As ULong, type As String, detail As String) As Boolean
-            Dim server As New BotServer(cfg)
-            server.Load()
-            server.Start()
-            Try
-                Dim ok As Boolean = server.Emit(guid, type, detail)
-                Console.WriteLine($"event {type} for {guid}: {ok}; bridge error={server.Bridge.LastError}")
-                Return ok
-            Finally
-                server.Stop()
-            End Try
-        End Function
-
-        Private Function Once(cfg As AppConfig) As Integer
-            Dim server As New BotServer(cfg)
-            server.Load()
-            server.Start()
-            Try
-                Dim due As Integer = server.[Step](CType(CULng(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) And &HFFFFFFFFUL, UInteger))
-                Console.WriteLine($"bots={server.Registry.Count} due_ticks={due} client={server.Bridge.ClientAlive} " &
-                                  $"last_event={server.Bridge.LastEventId}")
-                Return 0
-            Finally
-                server.Stop()
-            End Try
-        End Function
-
-        Private Function AuthSmoke(cfg As AppConfig) As Integer
-            Dim db As New MySqlGateway(cfg)
-            Dim accounts As List(Of String()) = db.Query("SELECT username FROM account LIMIT 1", cfg.AuthDatabase)
-            If accounts.Count = 0 Then
-                Console.Error.WriteLine("no account in auth database")
-                Return 1
-            End If
-            Dim name As String = accounts(0)(0)
-            Using client As New TcpClient("127.0.0.1", cfg.AuthPort)
-                Dim stream As NetworkStream = client.GetStream()
-                Dim user As Byte() = Encoding.UTF8.GetBytes(name.ToUpperInvariant())
-                Dim body As New List(Of Byte) From {0UI, 0UI}
-                ' big-endian length prefix, as the classic client sends it
-                body.Add(CByte((user.Length + 1) >> 8))
-                body.Add(CByte((user.Length + 1) And &HFF))
-                body.AddRange(user)
-                body.Add(0UI)
-                stream.Write(body.ToArray(), 0, body.Count)
-
-                Dim challenge(118) As Byte
-                Dim read As Integer = 0
-                Do While read < challenge.Length
-                    Dim n As Integer = stream.Read(challenge, read, challenge.Length - read)
-                    If n <= 0 Then Exit Do
-                    read += n
-                Loop
-                Console.WriteLine($"challenge bytes={read} cmd={challenge(0)} result={challenge(2)} " &
-                                  $"g_len={challenge(35)} n_len={challenge(37)}")
-
-                Dim proof(74) As Byte
-                proof(0) = 1UI
-                stream.Write(proof, 0, proof.Length)
-                Dim answer(29) As Byte
-                read = stream.Read(answer, 0, answer.Length)
-                Console.WriteLine($"proof response={BitConverter.ToString(answer.Take(Math.Max(4, read)).ToArray())}")
-            End Using
-            Return 0
-        End Function
-
-        Private Function RunBoth(cfg As AppConfig) As Integer
-            Dim auth As AuthServer = Nothing
-            Dim bnet As BnetAuthServer = Nothing
-            If cfg.AuthEnable Then
-                auth = New AuthServer(cfg)
-                auth.Start()
-            End If
-            If cfg.BnetAuthEnable Then
-                bnet = New BnetAuthServer(cfg)
-                bnet.Start()
-            End If
-            Try
-                Return BotServer.Run(cfg)
-            Finally
-                If bnet IsNot Nothing Then bnet.Stop()
-                If auth IsNot Nothing Then auth.Stop()
-            End Try
-        End Function
-
-        Private Function Migration(cfg As AppConfig, apply As Boolean) As Integer
-            Dim db As New MySqlGateway(cfg)
-            Dim manager As New MigrationManager(db, cfg)
-            If apply Then
-                For Each line As String In manager.ApplyMissing(cfg.MigrationSqlDirectory)
-                    Console.WriteLine(line)
-                Next
-                Return 0
-            End If
-            For Each kv As KeyValuePair(Of MigrationTarget, HashSet(Of Integer)) In manager.Status()
-                Console.WriteLine($"{kv.Key}: {String.Join(", ", kv.Value.OrderBy(Function(v) v))}")
-            Next
-            For Each item As MigrationPlanItem In manager.Plan(cfg.MigrationSqlDirectory)
-                Console.WriteLine($"  {item.File} target={item.Target} statements={item.StatementCount} applied={item.Applied}")
-            Next
-            Return 0
-        End Function
-
-        Private Function Fleet(cfg As AppConfig) As Integer
-            Dim server As New BotServer(cfg)
-            server.Load(1000)
-            Dim plan As String = server.Population.ForceReconcile(
-                CType(CULng(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) And &HFFFFFFFFUL, UInteger), server.Registry)
-            Console.WriteLine(plan)
-            Dim snapshot = server.Population.Snapshot(server.Registry)
-            For Each bucket As PopulationBucket In snapshot.Buckets
-                Console.WriteLine($"  lvl {bucket.LevelLo}-{bucket.LevelHi}: alliance {bucket.AllianceActual}/{bucket.AllianceTarget}, " &
-                                  $"horde {bucket.HordeActual}/{bucket.HordeTarget}")
-            Next
-            Return 0
-        End Function
-
-        Private Function Texts(cfg As AppConfig, key As String) As Integer
-            Dim server As New BotServer(cfg)
-            server.Load(1)
-            Console.WriteLine($"text rows={server.Texts.Count}, has '{key}'={server.Texts.HasKey(key)}")
-            Console.WriteLine("sample: " & server.Texts.Get(key))
-            Return 0
-        End Function
-
-        Private Function Hire(cfg As AppConfig) As Integer
-            Dim server As New BotServer(cfg)
-            server.Load(1000)
-            Console.WriteLine($"hire mode={cfg.HireMode} upkeep_pct={cfg.HireUpkeepPct} records={server.Hire.RecordCount}")
-            For Each grade As HireGrade In {HireGrade.Sellsword, HireGrade.Veteran, HireGrade.Legend, HireGrade.Loan}
-                Console.WriteLine($"  {grade}: {server.Hire.CountGrade(grade)}")
-            Next
-            Return 0
-        End Function
-
-    End Module
-
-End Namespace
+End Module
