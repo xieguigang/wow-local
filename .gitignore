@@ -12,6 +12,7 @@
 *.env
 
 .tmp/
+Bot/
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
