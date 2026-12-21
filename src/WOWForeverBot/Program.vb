@@ -43,10 +43,6 @@ Module Program
             i += 1
         End While
 
-        If runSelfTest Then
-            Return SelfTest.RunAll(Path.Combine(AppContext.BaseDirectory, "selftest-report.json"))
-        End If
-
         Dim cfg As AppConfig = AppConfig.Load(configPath)
         If Not String.IsNullOrWhiteSpace(bridgeOverride) Then cfg.BridgeFolder = bridgeOverride
         If Not String.IsNullOrWhiteSpace(llmOverride) Then cfg.LlmIni = llmOverride

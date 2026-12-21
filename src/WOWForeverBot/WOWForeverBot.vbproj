@@ -14,24 +14,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Update="LLMBot.ini">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
+    <ProjectReference Include="G:\GCModeller\src\runtime\sciBASIC#\Microsoft.VisualBasic.Core\src\Core.vbproj" />
+    <ProjectReference Include="G:\GCModeller\src\runtime\sciBASIC#\mime\application%json\JSON-netcore5.vbproj" />
+    <ProjectReference Include="G:\LLMs\src\Ollama\Ollama.vbproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="Ollama">
-      <HintPath>G:\LLMs\src\Ollama\bin\Debug\net10.0\Ollama.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Microsoft.VisualBasic.Runtime">
-      <HintPath>G:\LLMs\src\Ollama\bin\Debug\net10.0\Microsoft.VisualBasic.Runtime.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Microsoft.VisualBasic.MIME.application.json">
-      <HintPath>G:\LLMs\src\Ollama\bin\Debug\net10.0\Microsoft.VisualBasic.MIME.application.json.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
+    <None Update="LLMBot.ini">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>
